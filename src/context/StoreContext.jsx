@@ -60,18 +60,15 @@ export const StoreProvider = ({ children }) => {
   const [addresses, setAddresses] = useState(() =>
     readJson(ADDRESSES_KEY, []),
   );
-  // Notification choices are device-level like the cart and address book.
-  // Defaults match the design: order updates on both channels, promos off.
-  const [notifications, setNotifications] = useState(() => {
+  // Notification choices belong to the account, not the device, so a
+  // second account signing in here doesn't inherit the first one's
+  // choices. Stored as { accounts: { [email]: choices } }.
+  const [notificationsByAccount, setNotificationsByAccount] = useState(() => {
     const stored = readJson(NOTIFICATIONS_KEY, null);
-    if (!stored || typeof stored !== "object" || Array.isArray(stored)) {
-      return { ...DEFAULT_NOTIFICATIONS };
-    }
-    return {
-      whatsapp: stored.whatsapp !== false,
-      sms: stored.sms !== false,
-      promotions: stored.promotions === true,
-    };
+    const accounts = stored?.accounts;
+    return accounts && typeof accounts === "object" && !Array.isArray(accounts)
+      ? accounts
+      : {};
   });
   // Bumped after a coupon changes so `coupons` re-reads storage.
   const [couponsVersion, setCouponsVersion] = useState(0);
@@ -91,7 +88,25 @@ export const StoreProvider = ({ children }) => {
     writeJson(ADDRESSES_KEY, addresses);
   }, [addresses]);
 
+  const accountKey = user?.email?.trim().toLowerCase() || null;
+
+  // Defaults match the design: order updates on both channels, promos off.
+  const notifications = useMemo(() => {
+    const stored = accountKey ? notificationsByAccount[accountKey] : null;
+    if (!stored || typeof stored !== "object") {
+      return { ...DEFAULT_NOTIFICATIONS };
+    }
+    return {
+      whatsapp: stored.whatsapp !== false,
+      sms: stored.sms !== false,
+      promotions: stored.promotions === true,
+    };
+  }, [accountKey, notificationsByAccount]);
+
+  // Returns false when the change is refused: signed out, or it would turn
+  // off the last order-update channel.
   const updateNotification = (key, value) => {
+    if (!accountKey) return false;
     if ((key === "whatsapp" || key === "sms") && !value) {
       const otherKey = key === "whatsapp" ? "sms" : "whatsapp";
       if (!notifications[otherKey]) {
@@ -100,9 +115,12 @@ export const StoreProvider = ({ children }) => {
     }
     // Write before the state update so the choice survives an immediate
     // navigation or tab close, not just the next effect pass.
-    const next = { ...notifications, [key]: Boolean(value) };
-    writeJson(NOTIFICATIONS_KEY, next);
-    setNotifications(next);
+    const next = {
+      ...notificationsByAccount,
+      [accountKey]: { ...notifications, [key]: Boolean(value) },
+    };
+    writeJson(NOTIFICATIONS_KEY, { accounts: next });
+    setNotificationsByAccount(next);
     return true;
   };
 

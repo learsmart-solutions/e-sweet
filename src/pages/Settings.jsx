@@ -171,6 +171,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
       onSetDefault: makeDefaultAddress,
     },
     notifications: {
+      user,
       notifications,
       onUpdateNotification: updateNotification,
       showToast,
