@@ -74,6 +74,15 @@ export const ReceiptIcon = ({ size = 32 }) => (
   </Icon>
 );
 
+export const ReorderIcon = ({ size = 14 }) => (
+  <Icon size={size} strokeWidth={2}>
+    <path d="M3 12a9 9 0 0 1 15.5-6.2L21 8" />
+    <path d="M21 3v5h-5" />
+    <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" />
+    <path d="M3 21v-5h5" />
+  </Icon>
+);
+
 export const ChevronRightIcon = ({ size = 16 }) => (
   <Icon size={size}>
     <path d="m9 5 7 7-7 7" />

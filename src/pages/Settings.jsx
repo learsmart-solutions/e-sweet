@@ -172,6 +172,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     detailProps: orderHistory.detailProps,
     onSelect: orderHistory.handleSelect,
     onTrack: orderHistory.handleTrack,
+    onReorder: orderHistory.handleReorder,
   };
 
   // Props for section pages that need state owned here. Saved addresses
