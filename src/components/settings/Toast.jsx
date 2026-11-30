@@ -19,7 +19,7 @@ const Toast = ({ toast, onDone }) => {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-8 z-[100] flex justify-center px-4"
+      className="pointer-events-none fixed inset-x-0 bottom-8 z-[140] flex justify-center px-4"
     >
       <AnimatePresence>
         {toast && (
