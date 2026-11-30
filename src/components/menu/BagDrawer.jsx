@@ -6,6 +6,7 @@ import WhatsAppIcon from "../WhatsAppIcon";
 import { WHATSAPP_CONTACT_LABEL, whatsappLink } from "../../lib/whatsapp";
 import { createOrderCode } from "../../lib/orderCode";
 import { DELIVERY_FEE } from "../../lib/delivery";
+import { TAKEAWAY_PACK_FEE } from "../../lib/pricing";
 import SchedulePicker from "./SchedulePicker";
 import {
   couponLabel,
@@ -246,13 +247,14 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
       return;
     }
     if (!validateCheckout()) return;
+    let slotDate = null;
     if (when === "schedule") {
       if (!scheduledAt) {
         setScheduleOpen(true);
         return;
       }
       const [hour, minute] = scheduledAt.time.split(":").map(Number);
-      const slotDate = new Date(scheduledAt.date);
+      slotDate = new Date(scheduledAt.date);
       slotDate.setHours(hour, minute, 0, 0);
       const cutoff = new Date(Date.now() + 30 * 60 * 1000);
       if (slotDate < cutoff) {
@@ -274,7 +276,8 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
     if (coupon) redeemCoupon(coupon.id, code);
 
     // Save the order for Settings → Order history before the cart is
-    // cleared. Fields match what components/settings/orders reads.
+    // cleared. Fields match what components/settings/orders reads; the
+    // stage ("received") is set by saveOrder in lib/orders.
     const placedAt = new Date();
     const pad = (value) => String(value).padStart(2, "0");
     addOrder({
@@ -287,11 +290,11 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
         minute: "2-digit",
       }),
       placedAt: placedAt.toISOString(),
-      scheduledFor:
-        when === "schedule" && scheduledAt ? scheduledAt.sentence : "",
+      // The slot as a time, so the order counts as active around it, and
+      // the customer's wording of it for display.
+      scheduledAt: slotDate ? slotDate.toISOString() : null,
+      scheduledFor: slotDate && scheduledAt ? scheduledAt.sentence : "",
       type: fulfilment === "delivery" ? "Delivery" : "Pickup",
-      status: "active",
-      activeStatus: "preparing",
       items: cartEntries.map((item) => ({
         menuItemId: item.id,
         name: item.name,
@@ -299,6 +302,9 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
         unitPrice: Number(item.price || 0),
       })),
       packCount,
+      // The fee at the time of the order, so old receipts stay right if
+      // the pack price changes.
+      packUnitFee: TAKEAWAY_PACK_FEE,
       packFee: packs,
       deliveryFee: fulfilment === "delivery" ? DELIVERY_FEE : 0,
       discount: coupon ? Math.min(coupon.amount, subtotal + packs) : 0,

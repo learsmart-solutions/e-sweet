@@ -1,7 +1,7 @@
 import React, { useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import FormError from "../../FormError";
-import useDialogA11y from "./useDialogA11y";
+import useDialogA11y from "../../../hooks/useDialogA11y";
 import {
   CameraIcon,
   ChatIcon,

@@ -7,13 +7,14 @@ import truckIcon from "../../assets/icons/settings/truck.svg";
 //
 // order = {
 //   code: "ES-1042",
-//   headline: "On the way · arrives ~12:40",
-//   step: 2,        // stages completed so far
-//   totalSteps: 3,  // bars in the progress strip
+//   headline: "On the way to you",
+//   step: 3,        // current stage, 1-based
+//   totalSteps: 4,  // one bar per stage
 // }
 //
-// Settings renders this card when StoreContext has one order with status
-// "active". The stage names are still open in Figma (open question 3).
+// Settings renders this card for the newest order still in its active
+// window (lib/orders isOrderActive). One bar per stage: Received → Cooking
+// → On the way → Delivered. "Track order" opens that order's details.
 const ActiveOrderCard = ({ order, trackTo }) => {
   const totalSteps = order.totalSteps ?? 3;
 

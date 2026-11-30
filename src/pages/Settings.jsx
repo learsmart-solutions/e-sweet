@@ -19,8 +19,13 @@ import OrderHistory from "../components/settings/orders/OrderHistory";
 import MobileOrderDetail from "../components/settings/orders/MobileOrderDetail";
 import ReportOrderDialog from "../components/settings/orders/ReportOrderDialog";
 import ReorderDialog from "../components/settings/orders/ReorderDialog";
-import useOrderHistory from "../components/settings/orders/useOrderHistory";
+import useOrderHistory, {
+  ORDERS_PATH,
+  orderPath,
+} from "../components/settings/orders/useOrderHistory";
+import useOrdersRequest from "../components/settings/orders/useOrdersRequest";
 import { getActiveOrderCard } from "../components/settings/orders/orderUtils";
+import { DESKTOP_QUERY } from "../components/settings/settingsStyles";
 import {
   BottomSignOutButton,
   LegalInfo,
@@ -51,8 +56,15 @@ const sectionPages = {
   notifications: Notifications,
 };
 
-// Matches Tailwind's `lg`, where Settings switches to the desktop layout.
-const DESKTOP_QUERY = "(min-width: 1024px)";
+// /settings/orders/ES-1042 is Order history with that order open. Returns
+// the section's own route and the order code (null when there is none).
+const parseRoute = (route) => {
+  if (route.startsWith(`${ORDERS_PATH}/`)) {
+    const code = decodeURIComponent(route.slice(ORDERS_PATH.length + 1));
+    return { sectionRoute: ORDERS_PATH, orderCode: code || null };
+  }
+  return { sectionRoute: route, orderCode: null };
+};
 
 // Settings renders a phone tree and a desktop tree and hides one with CSS.
 // Only the visible copy mounts a section page, so a page never runs twice
@@ -75,7 +87,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     updateAddress,
     deleteAddress,
     setDefaultAddress,
-    orders = [],
+    ordersVersion,
     addItem,
     notifications,
     updateNotification,
@@ -90,8 +102,10 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [toast, setToast] = useState(null);
 
-  const section = settingsItems.find((item) => item.to === route);
+  const { sectionRoute, orderCode } = parseRoute(route);
+  const section = settingsItems.find((item) => item.to === sectionRoute);
   const isHome = !section;
+  const isOrders = sectionRoute === ORDERS_PATH;
   const isAddresses = route === `${SETTINGS_PATH}/addresses`;
   const title = section?.label ?? "Settings";
   const phone = user ? formatPhone(user.phone) : "";
@@ -107,7 +121,19 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   );
   const clearToast = useCallback(() => setToast(null), []);
 
-  const orderHistory = useOrderHistory({ orders, addItem, showToast });
+  // One orders request feeds both Order history and the active-order card
+  // on Settings home, so both render what the request returned.
+  const ordersRequest = useOrdersRequest(user, {
+    enabled: Boolean(user) && (isHome || isOrders),
+    version: ordersVersion,
+  });
+  const orders = ordersRequest.orders;
+  const orderHistory = useOrderHistory({
+    orders,
+    orderCode,
+    addItem,
+    showToast,
+  });
 
   const openAddAddress = useCallback(
     () => setAddressModal({ open: true, mode: "add", address: null }),
@@ -170,6 +196,10 @@ const Settings = ({ route = SETTINGS_PATH }) => {
 
   const historyProps = {
     orders,
+    loading: ordersRequest.loading,
+    offline: ordersRequest.offline,
+    stale: ordersRequest.stale,
+    onRetry: ordersRequest.retry,
     activeOrder: orderHistory.activeOrder,
     pastOrders: orderHistory.pastOrders,
     selectedOrder: orderHistory.selectedOrder,
@@ -232,7 +262,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
       {activeOrderCard && (
         <ActiveOrderCard
           order={activeOrderCard}
-          trackTo={`${SETTINGS_PATH}/orders`}
+          trackTo={orderPath(activeOrderCard.code)}
         />
       )}
     </>
@@ -350,6 +380,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
         order={orderHistory.reorderOrder}
         onClose={orderHistory.closeReorder}
         onGoToBag={orderHistory.handleGoToBag}
+        onBrowseMenu={orderHistory.handleBrowseMenu}
       />
 
       <SignOutDialog

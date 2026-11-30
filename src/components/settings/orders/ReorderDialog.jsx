@@ -1,15 +1,16 @@
 import React, { useId, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import OrderThumbnail from "./OrderThumbnail";
-import useDialogA11y from "./useDialogA11y";
+import useDialogA11y from "../../../hooks/useDialogA11y";
 import { CheckIcon, CloseIcon } from "./orderIcons";
+import { buttonVariants } from "../settingsStyles";
 import {
   getAvailableItems,
   getItemAvailability,
   getUnavailableItems,
 } from "./orderUtils";
 
-const ReorderForm = ({ order, onClose, onGoToBag }) => {
+const ReorderForm = ({ order, onClose, onGoToBag, onBrowseMenu }) => {
   const keepBrowsingRef = useRef(null);
   const titleId = useId();
 
@@ -47,9 +48,16 @@ const ReorderForm = ({ order, onClose, onGoToBag }) => {
   ]
     .filter(Boolean)
     .join(" ");
-  const copy = skippedCopy
-    ? `${skippedCopy} Everything else is in your bag.`
-    : "Everything from this order is in your bag.";
+  // Nothing could be added: say so and offer the menu, not an empty bag.
+  const nothingAdded = availableItems.length === 0;
+  const title = nothingAdded
+    ? "Nothing from this order is available today"
+    : `${availableItems.length} of ${totalItems} items added to your bag`;
+  const copy = nothingAdded
+    ? `${skippedCopy} Have a look at today's menu instead.`.trim()
+    : skippedCopy
+      ? `${skippedCopy} Everything else is in your bag.`
+      : "Everything from this order is in your bag.";
 
   return (
     <motion.div
@@ -77,7 +85,7 @@ const ReorderForm = ({ order, onClose, onGoToBag }) => {
             id={titleId}
             className="font-display text-[22px] font-extrabold leading-tight tracking-[-0.02em] text-ink sm:text-[24px]"
           >
-            {availableItems.length} of {totalItems} items added to your bag
+            {title}
           </h2>
           <button
             type="button"
@@ -125,16 +133,16 @@ const ReorderForm = ({ order, onClose, onGoToBag }) => {
             ref={keepBrowsingRef}
             type="button"
             onClick={onClose}
-            className="w-full rounded-full border-[1.5px] border-ink bg-transparent px-5 py-3 text-[14px] font-bold text-ink transition-colors hover:bg-cream sm:w-auto"
+            className={`${buttonVariants.ghost} w-full sm:w-auto`}
           >
-            Keep browsing
+            {nothingAdded ? "Close" : "Keep browsing"}
           </button>
           <button
             type="button"
-            onClick={onGoToBag}
-            className="w-full rounded-full bg-tomato px-5 py-3 text-[14px] font-bold text-white shadow-[0_8px_16px_rgba(215,38,30,0.35)] transition-transform hover:-translate-y-0.5 hover:bg-[#bf1f18] active:translate-y-0 sm:w-auto"
+            onClick={nothingAdded ? onBrowseMenu : onGoToBag}
+            className={`${buttonVariants.red} w-full sm:w-auto`}
           >
-            Go to bag
+            {nothingAdded ? "Browse the menu" : "Go to bag"}
           </button>
         </div>
       </motion.div>
@@ -142,7 +150,7 @@ const ReorderForm = ({ order, onClose, onGoToBag }) => {
   );
 };
 
-const ReorderDialog = ({ open, order, onClose, onGoToBag }) => (
+const ReorderDialog = ({ open, order, onClose, onGoToBag, onBrowseMenu }) => (
   <AnimatePresence>
     {open && order && (
       <ReorderForm
@@ -150,6 +158,7 @@ const ReorderDialog = ({ open, order, onClose, onGoToBag }) => (
         order={order}
         onClose={onClose}
         onGoToBag={onGoToBag}
+        onBrowseMenu={onBrowseMenu}
       />
     )}
   </AnimatePresence>

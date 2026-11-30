@@ -2,6 +2,7 @@ import React from "react";
 import OrderStatusPill from "./OrderStatusPill";
 import OrderThumbnail from "./OrderThumbnail";
 import { ArrowRightIcon } from "./orderIcons";
+import { buttonVariants } from "../settingsStyles";
 import { formatNaira } from "../../../lib/money";
 import {
   formatActiveDate,
@@ -13,12 +14,24 @@ import {
 // the card (OrderHistory renders it) and the total sits beside a compact
 // Track order button. Desktop: the label is inside the card and Track order
 // is full width.
-const OrderActiveCard = ({ order, onTrack, desktop = false }) => {
+//
+// Tapping the card opens the order's details (receipt, Report). The
+// summary is a button stretched over the card; Track order sits above it
+// (z-10) so it stays its own control, not a button inside a button.
+const OrderActiveCard = ({
+  order,
+  onTrack,
+  onOpen,
+  selected = false,
+  desktop = false,
+}) => {
+  const summary = getActiveSummary(order);
+
   const trackButton = (
     <button
       type="button"
       onClick={onTrack}
-      className={`inline-flex items-center justify-center gap-2 rounded-full bg-ink px-6 py-3.5 text-[15px] font-bold text-cream transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 ${
+      className={`${buttonVariants.ink} relative z-10 gap-2 ${
         desktop ? "mt-4 w-full" : "shrink-0"
       }`}
     >
@@ -30,7 +43,9 @@ const OrderActiveCard = ({ order, onTrack, desktop = false }) => {
   return (
     <section
       aria-label={`Active order ${order.id}`}
-      className="flex w-full flex-col rounded-[22px] border-2 border-tomato bg-cream-light p-4"
+      className={`relative flex w-full flex-col rounded-[22px] border-2 border-tomato p-4 transition-colors ${
+        selected ? "bg-[#FFF8F0]" : "bg-cream-light hover:bg-[#FFFBF7]"
+      }`}
     >
       <div className="flex items-center gap-3">
         <OrderThumbnail
@@ -48,9 +63,15 @@ const OrderActiveCard = ({ order, onTrack, desktop = false }) => {
           >
             {desktop && "Active · "}#{order.id} · {formatActiveDate(order)}
           </p>
-          <p className="mt-1 line-clamp-2 font-display text-[16px] font-bold leading-snug tracking-[-0.01em] text-ink">
-            {getActiveSummary(order)}
-          </p>
+          <button
+            type="button"
+            onClick={() => onOpen?.(order)}
+            aria-label={`Open order ${order.id}: ${summary}`}
+            aria-pressed={desktop ? selected : undefined}
+            className="mt-1 block w-full text-left font-display text-[16px] font-bold leading-snug tracking-[-0.01em] text-ink after:absolute after:inset-0 after:rounded-[20px] after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-tomato"
+          >
+            <span className="line-clamp-2">{summary}</span>
+          </button>
           <div className="mt-1.5">
             <OrderStatusPill order={order} />
           </div>

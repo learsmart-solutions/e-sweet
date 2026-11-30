@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { menuItems } from "../data/menu";
 import { createOrderCode } from "../lib/orderCode";
+import { saveOrder } from "../lib/orders";
 import { TAKEAWAY_PACK_FEE } from "../lib/pricing";
 import {
   grantWelcomeCoupon,
@@ -23,7 +24,6 @@ const USER_KEY = "esweet-user";
 const ACCOUNT_KEY = "esweet-account";
 const CART_KEY = "esweet-cart";
 const ADDRESSES_KEY = "esweet-addresses";
-const ORDERS_KEY = "esweet-orders";
 const NOTIFICATIONS_KEY = "esweet-notifications";
 
 // TODO (API): the server must respect these choices before sending any
@@ -75,14 +75,9 @@ export const StoreProvider = ({ children }) => {
   });
   // Bumped after a coupon changes so `coupons` re-reads storage.
   const [couponsVersion, setCouponsVersion] = useState(0);
-  // Orders are written by checkout (addOrder) and kept for every account on
-  // this device; `orders` below exposes only the signed-in account's ones.
-  // Developers can seed esweet-orders locally to preview the filled state:
-  // seeded orders without a `userEmail` show for any account.
-  const [allOrders, setAllOrders] = useState(() => {
-    const stored = readJson(ORDERS_KEY, []);
-    return Array.isArray(stored) ? stored : [];
-  });
+  // Orders live in lib/orders (the stand-in for the orders API). Bumped
+  // after checkout saves one, so an open Order history requests them again.
+  const [ordersVersion, setOrdersVersion] = useState(0);
 
   useEffect(() => {
     if (user) writeJson(USER_KEY, user);
@@ -98,10 +93,6 @@ export const StoreProvider = ({ children }) => {
   useEffect(() => {
     writeJson(ADDRESSES_KEY, addresses);
   }, [addresses]);
-
-  useEffect(() => {
-    writeJson(ORDERS_KEY, allOrders);
-  }, [allOrders]);
 
   const accountKey = user?.email?.trim().toLowerCase() || null;
 
@@ -204,32 +195,18 @@ export const StoreProvider = ({ children }) => {
     );
   };
 
-  // Called by checkout when an order is placed. The order is tagged with the
-  // signed-in account so another account on this device never sees it.
+  // Called by checkout when an order is placed. saveOrder writes it under
+  // the signed-in account straight away, so a reload right after checkout
+  // can't lose it.
   const addOrder = (order) => {
     if (!order || !user) return null;
-    const nextOrder = {
+    const saved = saveOrder(user, {
       ...order,
       id: order.id || createOrderCode(),
-      userEmail: user.email.trim().toLowerCase(),
-    };
-    setAllOrders((current) => {
-      const next = [nextOrder, ...current];
-      // Saved straight away, not only in the effect, so a reload right after
-      // checkout can't lose the order.
-      writeJson(ORDERS_KEY, next);
-      return next;
     });
-    return nextOrder;
+    setOrdersVersion((value) => value + 1);
+    return saved;
   };
-
-  const orders = useMemo(() => {
-    if (!user) return [];
-    const email = user.email.trim().toLowerCase();
-    return allOrders.filter(
-      (order) => !order.userEmail || order.userEmail === email,
-    );
-  }, [allOrders, user]);
 
   const addItem = (id) => {
     setCart((current) => ({
@@ -358,7 +335,7 @@ export const StoreProvider = ({ children }) => {
     updateAddress,
     deleteAddress,
     setDefaultAddress,
-    orders,
+    ordersVersion,
     addOrder,
     notifications,
     updateNotification,

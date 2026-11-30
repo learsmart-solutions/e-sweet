@@ -1,41 +1,44 @@
 import { useCallback, useEffect, useState } from "react";
 import useOnlineStatus from "../../../hooks/useOnlineStatus";
-import { simulateRequest } from "../../../lib/request";
+import { fetchOrders } from "../../../lib/orders";
 
-// Stand-in for `GET /me/orders`. Until the API exists the orders themselves
-// come from StoreContext (written by checkout); this request only gives the
-// page the same loading and no-internet behaviour the real one will have.
-// When the API lands, return the orders from here and render those.
-const fetchOrders = () => simulateRequest(() => true);
+// The last good response for an account. Coming back to the page (or
+// crossing the phone/desktop breakpoint) shows it straight away and
+// refreshes in the background instead of flashing the skeleton again. It
+// is also what the offline banner means by "what we saved". Same pattern
+// as Referral's `lastLoaded`.
+let lastLoaded = null;
 
-// The account whose orders last loaded. Coming back to the page (or
-// crossing the phone/desktop breakpoint, which remounts it) shows them
-// straight away instead of flashing the skeleton again. Same pattern as
-// Referral's `lastLoaded`.
-let lastLoadedEmail = null;
-
-const useOrdersRequest = (email) => {
+// Requests the signed-in account's orders (lib/orders `fetchOrders`) and
+// returns what came back. Settings calls this so Order history and the
+// active-order card on Settings home render the same response. `enabled`
+// is false on routes that don't need orders; `version` (StoreContext's
+// ordersVersion) changes after checkout saves an order, so it's fetched
+// again.
+const useOrdersRequest = (user, { enabled = true, version = 0 } = {}) => {
+  const email = user?.email ?? null;
   const online = useOnlineStatus();
-  const [loadedEmail, setLoadedEmail] = useState(() =>
-    lastLoadedEmail === email ? email : null,
+  const [data, setData] = useState(() =>
+    lastLoaded?.email === email ? lastLoaded : null,
   );
   const [attempt, setAttempt] = useState(0);
   const [failedKey, setFailedKey] = useState(null);
 
-  // A new key starts a new request: on retry, and whenever the connection
-  // drops or comes back. A failure only counts for the request that failed,
-  // so a retry goes back to the skeleton on its own.
-  const requestKey = `${email}|${attempt}|${online}`;
+  // A new key starts a new request: on retry, whenever the connection
+  // drops or comes back, and after a new order. A failure only counts for
+  // the request that failed, so a retry goes back to the skeleton.
+  const requestKey = `${email}|${attempt}|${online}|${version}`;
   const failed = failedKey === requestKey;
-  const loaded = loadedEmail === email;
+  const current = data?.email === email ? data : null;
 
   useEffect(() => {
+    if (!enabled || !email) return undefined;
     let active = true;
-    fetchOrders().then(
-      () => {
+    fetchOrders({ email }).then(
+      (orders) => {
         if (!active) return;
-        lastLoadedEmail = email;
-        setLoadedEmail(email);
+        lastLoaded = { email, orders };
+        setData(lastLoaded);
       },
       () => {
         if (active) setFailedKey(requestKey);
@@ -44,15 +47,17 @@ const useOrdersRequest = (email) => {
     return () => {
       active = false;
     };
-  }, [email, requestKey]);
+  }, [enabled, email, requestKey]);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
   return {
-    loading: !loaded && !failed,
-    offline: !loaded && failed,
+    orders: current?.orders ?? [],
+    loaded: Boolean(current),
+    loading: !current && !failed,
+    offline: !current && failed,
     // Showing saved orders while the connection is down.
-    stale: loaded && (failed || !online),
+    stale: Boolean(current) && (failed || !online),
     retry,
   };
 };

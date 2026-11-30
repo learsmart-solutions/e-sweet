@@ -1,6 +1,7 @@
 import { menuItems } from "../../../data/menu";
 import { formatNaira } from "../../../lib/money";
 import { TAKEAWAY_PACK_FEE } from "../../../lib/pricing";
+import { ORDER_STAGES, getOrderStage } from "../../../lib/orders";
 
 const menuItemById = Object.fromEntries(
   menuItems.map((item) => [item.id, item]),
@@ -79,8 +80,17 @@ export const getOrderPackCount = (order) =>
     .filter((item) => !isDrinkItem(item))
     .reduce((total, item) => total + Number(item.qty || 0), 0);
 
+// The pack fee charged on this order. Orders saved before `packUnitFee`
+// existed fall back to their total pack fee ÷ packs, then today's fee.
+export const getOrderPackUnitFee = (order) => {
+  if (order.packUnitFee != null) return Number(order.packUnitFee);
+  const count = getOrderPackCount(order);
+  if (order.packFee != null && count > 0) return Number(order.packFee) / count;
+  return TAKEAWAY_PACK_FEE;
+};
+
 export const getOrderPackFee = (order) =>
-  Number(order.packFee ?? getOrderPackCount(order) * TAKEAWAY_PACK_FEE);
+  Number(order.packFee ?? getOrderPackCount(order) * getOrderPackUnitFee(order));
 
 export const getOrderDeliveryFee = (order) => Number(order.deliveryFee || 0);
 
@@ -119,40 +129,50 @@ export const getActiveSummary = (order) =>
     })
     .join(", ");
 
+// Status pills and the active card read `order.isActive`, which
+// useOrderHistory sets from isOrderActive (lib/orders) and the current time.
+// Stage names follow the design: Received → Cooking → On the way →
+// Delivered. An in-progress order past its active window is "Placed":
+// nothing has confirmed it was delivered.
+
+const STAGE_LABELS = {
+  received: "Received",
+  cooking: "Cooking",
+  "on-the-way": "On the way",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+};
+
 export const getOrderStatusTone = (order) => {
-  if (order.status === "active") return "active";
-  if (order.status === "cancelled") return "cancelled";
+  if (order.isActive) return "active";
+  if (getOrderStage(order) === "cancelled") return "cancelled";
   return "delivered";
 };
 
 export const getOrderStatusLabel = (order) => {
-  if (order.status === "active") {
-    if (order.activeStatus === "on-the-way") return "On the way";
-    if (order.activeStatus === "ready") return "Ready";
-    return "Preparing";
-  }
-  return order.status === "cancelled" ? "Cancelled" : "Delivered";
+  const stage = getOrderStage(order);
+  if (order.isActive) return STAGE_LABELS[stage] ?? "Received";
+  if (stage === "delivered" || stage === "cancelled") return STAGE_LABELS[stage];
+  return "Placed";
 };
 
 export const getActiveHeadline = (order) => {
-  if (order.activeStatus === "on-the-way") return "On the way · arriving soon";
-  if (order.activeStatus === "ready") return "Ready for pickup";
-  return "Preparing your order";
+  const stage = getOrderStage(order);
+  if (stage === "on-the-way") return "On the way to you";
+  if (stage === "cooking") return "Cooking your order";
+  return "Order received";
 };
 
+// For the red card on Settings home: one bar per stage, filled up to and
+// including the current one.
 export const getActiveOrderCard = (order) => {
   if (!order) return null;
-  const step =
-    order.activeStatus === "on-the-way"
-      ? 2
-      : order.activeStatus === "ready"
-        ? 3
-        : 1;
+  const index = ORDER_STAGES.indexOf(getOrderStage(order));
   return {
     code: order.id,
     headline: getActiveHeadline(order),
-    step,
-    totalSteps: 3,
+    step: index < 0 ? 1 : index + 1,
+    totalSteps: ORDER_STAGES.length,
   };
 };
 

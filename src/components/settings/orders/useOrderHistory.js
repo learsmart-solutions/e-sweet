@@ -1,59 +1,87 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "../../../lib/router";
 import { whatsappLink } from "../../../lib/whatsapp";
+import { isOrderActive } from "../../../lib/orders";
+import useMediaQuery from "../../../hooks/useMediaQuery";
+import { DESKTOP_QUERY } from "../settingsStyles";
 import { buildReceiptText, getAvailableItems } from "./orderUtils";
 
-const useOrderHistory = ({ orders = [], addItem, showToast }) => {
-  const [selectedId, setSelectedId] = useState(null);
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+export const ORDERS_PATH = "/settings/orders";
+export const orderPath = (code) => `${ORDERS_PATH}/${encodeURIComponent(code)}`;
+
+// Current time, refreshed every minute, so an order leaves the active card
+// when its active window ends without needing a reload.
+const useNow = (intervalMs = 60 * 1000) => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+};
+
+// State and actions for Settings → Order history. `orders` is what the
+// orders request returned (newest first); `orderCode` is the :code from
+// /settings/orders/:code, which is the selected order. On phone that URL
+// opens the details screen, so the phone's Back button closes it.
+const useOrderHistory = ({ orders = [], orderCode = null, addItem, showToast }) => {
+  const now = useNow();
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [reportOrder, setReportOrder] = useState(null);
   const [reorderOrder, setReorderOrder] = useState(null);
+  // True when the details screen was opened from the list in this visit,
+  // so closing it can go back in history instead of adding an entry.
+  const openedFromListRef = useRef(false);
 
+  const decorated = useMemo(
+    () => orders.map((order) => ({ ...order, isActive: isOrderActive(order, now) })),
+    [orders, now],
+  );
+
+  // The newest order still in its active window gets the red card; every
+  // other order is listed below it.
   const activeOrder = useMemo(
-    () => orders.find((order) => order.status === "active") ?? null,
-    [orders],
+    () => decorated.find((order) => order.isActive) ?? null,
+    [decorated],
   );
   const pastOrders = useMemo(
-    // Everything except the one order shown in the active card. A second
-    // order placed while the first is still "active" (nothing marks orders
-    // delivered until there's a backend) stays listed here with its status
-    // pill, instead of disappearing.
-    () => orders.filter((order) => order !== activeOrder),
-    [orders, activeOrder],
+    () => decorated.filter((order) => order !== activeOrder),
+    [decorated, activeOrder],
   );
-  const selectedOrder = useMemo(
-    () =>
-      pastOrders.find((order) => order.id === selectedId) ??
-      pastOrders[0] ??
-      null,
-    [pastOrders, selectedId],
+
+  const routeOrder = useMemo(
+    () => decorated.find((order) => order.id === orderCode) ?? null,
+    [decorated, orderCode],
   );
+  // Desktop always shows a details panel: the order in the URL, else the
+  // newest past order, else the active one.
+  const selectedOrder = isDesktop
+    ? (routeOrder ?? pastOrders[0] ?? activeOrder)
+    : routeOrder;
+  const mobileDetailOpen = !isDesktop && Boolean(routeOrder);
 
   const closeReport = useCallback(() => setReportOrder(null), []);
   const closeReorder = useCallback(() => setReorderOrder(null), []);
-  const closeMobileDetail = useCallback(() => setMobileDetailOpen(false), []);
 
-  const handleSelect = useCallback((order) => {
-    setSelectedId(order.id);
-    if (
-      typeof window !== "undefined" &&
-      window.matchMedia("(max-width: 1023px)").matches
-    ) {
-      setMobileDetailOpen(true);
+  const handleSelect = useCallback(
+    (order) => {
+      // Desktop swaps the panel in place, so it replaces the entry (Back
+      // leaves Order history); phone pushes one, so Back closes details.
+      openedFromListRef.current = !isDesktop;
+      navigate(orderPath(order.id), { replace: isDesktop, scroll: false });
+    },
+    [isDesktop],
+  );
+
+  const closeMobileDetail = useCallback(() => {
+    if (openedFromListRef.current) {
+      openedFromListRef.current = false;
+      window.history.back();
+      return;
     }
+    // Opened straight from a link (e.g. "Track order" on Settings home).
+    navigate(ORDERS_PATH, { replace: true, scroll: false });
   }, []);
-
-  // Keep the body-scroll lock from leaking if the viewport is widened while
-  // the mobile detail is open.
-  useEffect(() => {
-    if (!mobileDetailOpen || typeof window === "undefined") return undefined;
-    const desktop = window.matchMedia("(min-width: 1024px)");
-    const onChange = (event) => {
-      if (event.matches) setMobileDetailOpen(false);
-    };
-    desktop.addEventListener("change", onChange);
-    return () => desktop.removeEventListener("change", onChange);
-  }, [mobileDetailOpen]);
 
   const handleTrack = useCallback(() => {
     if (!activeOrder) return;
@@ -112,8 +140,11 @@ const useOrderHistory = ({ orders = [], addItem, showToast }) => {
     [showToast],
   );
 
+  // Any order that isn't active can be reordered. Items no longer on
+  // today's menu are skipped; the dialog says which.
   const handleReorder = useCallback(
     (order) => {
+      if (order.isActive) return;
       getAvailableItems(order).forEach((item) => {
         if (!item.menuItemId) return;
         for (let count = 0; count < Number(item.qty || 1); count += 1) {
@@ -130,6 +161,13 @@ const useOrderHistory = ({ orders = [], addItem, showToast }) => {
     navigate("/bag");
   }, []);
 
+  // When nothing from the order could be added, the dialog offers the menu
+  // instead of an empty bag.
+  const handleBrowseMenu = useCallback(() => {
+    setReorderOrder(null);
+    navigate("/menu");
+  }, []);
+
   const handleReport = useCallback((order) => setReportOrder(order), []);
 
   const handleReportSent = useCallback(
@@ -142,7 +180,7 @@ const useOrderHistory = ({ orders = [], addItem, showToast }) => {
       ];
       if (report.photoName) {
         lines.push(
-          `I've attached a photo (${report.photoName}) in this chat as well.`,
+          `I'll send a photo (${report.photoName}) next.`,
         );
       }
       const link = whatsappLink(lines.join("\n"));
@@ -188,6 +226,7 @@ const useOrderHistory = ({ orders = [], addItem, showToast }) => {
     handleShare,
     handleReorder,
     handleGoToBag,
+    handleBrowseMenu,
     handleReport,
     handleReportSent,
   };

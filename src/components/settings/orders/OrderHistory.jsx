@@ -1,23 +1,26 @@
 import React from "react";
-import { useStore } from "../../../context/StoreContext";
 import { NoInternet, OfflineBanner } from "../OfflineState";
 import OrderActiveCard from "./OrderActiveCard";
 import OrderDetailCard from "./OrderDetailCard";
 import OrderEmptyState from "./OrderEmptyState";
 import OrderHistorySkeleton from "./OrderHistorySkeleton";
 import OrderList from "./OrderList";
-import useOrdersRequest from "./useOrdersRequest";
 
 const eyebrowClass =
   "text-[12px] font-bold uppercase tracking-[0.06em] text-muted";
 
 // Settings → Order history, from the Figma section "3 · Order history":
 // the list with the active order pinned, loading skeleton, no-internet
-// error and the empty state. Settings' SectionBody mounts only the visible
-// layout's copy, so there is one request at a time.
+// error and the empty state. Settings owns the orders request
+// (useOrdersRequest) and passes its state in, so Settings home's active
+// card renders the same response.
 const OrderHistory = ({
   layout,
   orders = [],
+  loading = false,
+  offline = false,
+  stale = false,
+  onRetry,
   activeOrder,
   pastOrders = [],
   selectedOrder,
@@ -26,9 +29,8 @@ const OrderHistory = ({
   onTrack,
   onReorder,
 }) => {
-  const { user } = useStore();
   const desktop = layout === "desktop";
-  const { loading, offline, stale, retry } = useOrdersRequest(user?.email);
+  const retry = onRetry;
 
   const rootClass = `flex w-full flex-col ${desktop ? "gap-5" : "gap-4"}`;
 
@@ -65,6 +67,8 @@ const OrderHistory = ({
           <OrderActiveCard
             order={activeOrder}
             onTrack={onTrack}
+            onOpen={onSelect}
+            selected={desktop && selectedOrder?.id === activeOrder.id}
             desktop={desktop}
           />
         </>
@@ -81,7 +85,7 @@ const OrderHistory = ({
         </div>
       ) : (
         <p className="mt-2 rounded-[20px] bg-cream-light p-5 text-[14px] text-muted">
-          Past orders will appear here after your first delivery.
+          Your earlier orders will show up here.
         </p>
       )}
     </div>

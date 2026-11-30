@@ -6,13 +6,12 @@ import { formatNaira } from "../../../lib/money";
 import {
   formatOrderDate,
   getOrderShortTitle,
-  getOrderStatusTone,
   getOrderTotal,
 } from "./orderUtils";
 
 // Figma "3 · Order history". Desktop rows select the order shown in the
 // details panel. Phone rows open the details sheet, add the order type to
-// the meta line, a chevron, and a Reorder link on delivered orders.
+// the meta line, a chevron, and a Reorder link on any order that isn't active.
 
 const DesktopRow = ({ order, selected, onSelect, divided }) => (
   <button
@@ -42,7 +41,9 @@ const DesktopRow = ({ order, selected, onSelect, divided }) => (
 
 const PhoneRow = ({ order, onSelect, onReorder, divided }) => {
   const title = getOrderShortTitle(order);
-  const canReorder = getOrderStatusTone(order) === "delivered" && onReorder;
+  // Any order that isn't active can be reordered (Placed, Delivered,
+  // Cancelled).
+  const canReorder = !order.isActive && Boolean(onReorder);
 
   return (
     // The whole row opens the order; Reorder sits above that button (z-10)

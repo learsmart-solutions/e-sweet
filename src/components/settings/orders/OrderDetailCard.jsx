@@ -7,22 +7,22 @@ import {
   ShareIcon,
 } from "./orderIcons";
 import { formatNaira } from "../../../lib/money";
-import { TAKEAWAY_PACK_FEE } from "../../../lib/pricing";
+import { buttonVariants } from "../settingsStyles";
 import {
   getOrderDeliveryFee,
   getOrderDiscount,
   getOrderMeta,
   getOrderPackCount,
   getOrderPackFee,
+  getOrderPackUnitFee,
   getOrderSubtotal,
   getOrderTotal,
 } from "./orderUtils";
 
+// The small receipt buttons. Report and Reorder use the shared
+// buttonVariants (Figma "Button").
 const outlineButton =
   "inline-flex items-center justify-center gap-2 rounded-full border-[1.5px] border-ink bg-transparent px-4 py-3 text-[14px] font-bold text-ink transition-colors hover:bg-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato";
-
-const redButton =
-  "inline-flex items-center justify-center gap-2 rounded-full bg-tomato px-5 py-3 text-[14px] font-bold text-white shadow-[0_8px_16px_rgba(215,38,30,0.35)] transition-transform duration-200 hover:-translate-y-0.5 hover:bg-[#bf1f18] active:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato";
 
 const OrderDetailCard = ({
   order,
@@ -116,7 +116,7 @@ const OrderDetailCard = ({
             </div>
             <div className="flex items-baseline justify-between gap-3">
               <dt>
-                Packs ({packCount} × {formatNaira(TAKEAWAY_PACK_FEE)})
+                Packs ({packCount} × {formatNaira(getOrderPackUnitFee(order))})
               </dt>
               <dd className="font-semibold">{formatNaira(packFee)}</dd>
             </div>
@@ -162,18 +162,22 @@ const OrderDetailCard = ({
           <button
             type="button"
             onClick={() => onReport(order)}
-            className={outlineButton}
+            className={buttonVariants.ghost}
           >
             Report an order
           </button>
-          <button
-            type="button"
-            onClick={() => onReorder(order)}
-            className={redButton}
-          >
-            Reorder
-            <ArrowRightIcon size={17} />
-          </button>
+          {/* An active order is still in progress, so there's nothing to
+              reorder yet. */}
+          {!order.isActive && (
+            <button
+              type="button"
+              onClick={() => onReorder(order)}
+              className={`${buttonVariants.red} gap-2`}
+            >
+              Reorder
+              <ArrowRightIcon size={17} />
+            </button>
+          )}
         </div>
       </div>
     </article>

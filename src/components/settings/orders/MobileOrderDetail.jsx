@@ -1,8 +1,11 @@
 import React, { useId, useRef } from "react";
-import arrowLeftIcon from "../../../assets/icons/settings/arrow-left.svg";
 import OrderDetailCard from "./OrderDetailCard";
-import useDialogA11y from "./useDialogA11y";
+import useDialogA11y from "../../../hooks/useDialogA11y";
+import { PhoneTopBar } from "../SettingsParts";
 
+// Phone order details, shown over Order history at /settings/orders/:code.
+// Because it has its own URL, the phone's Back button closes it instead of
+// leaving Settings; `onClose` does the same for the on-screen back arrow.
 const MobileOrderDetail = ({ open, order, onClose, detailProps }) => {
   const backRef = useRef(null);
   const titleId = useId();
@@ -22,23 +25,13 @@ const MobileOrderDetail = ({ open, order, onClose, detailProps }) => {
       aria-labelledby={titleId}
       className="fixed inset-0 z-[120] flex flex-col bg-cream lg:hidden"
     >
-      <div className="flex h-16 shrink-0 items-center gap-3 px-4">
-        <button
-          ref={backRef}
-          type="button"
-          onClick={onClose}
-          aria-label="Back to order history"
-          className="grid size-10 shrink-0 place-items-center rounded-full border-[1.5px] border-ink bg-cream-light transition-colors hover:bg-cream"
-        >
-          <img src={arrowLeftIcon} alt="" width="20" height="20" />
-        </button>
-        <h1
-          id={titleId}
-          className="min-w-0 flex-1 truncate font-display text-[24px] font-extrabold tracking-[-0.02em] text-ink"
-        >
-          Order details
-        </h1>
-      </div>
+      <PhoneTopBar
+        title="Order details"
+        titleId={titleId}
+        onBack={onClose}
+        backRef={backRef}
+        backLabel="Back to order history"
+      />
       <div className="flex-1 overflow-y-auto px-4 pb-24 pt-2">
         <OrderDetailCard {...detailProps} />
       </div>
