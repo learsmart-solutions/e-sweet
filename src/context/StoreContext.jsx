@@ -55,10 +55,11 @@ export const StoreProvider = ({ children }) => {
   );
   // Bumped after a coupon changes so `coupons` re-reads storage.
   const [couponsVersion, setCouponsVersion] = useState(0);
-  // Orders are written by checkout. They start empty so a new account never
-  // looks like it has someone else's order history. Developers can seed
-  // esweet-orders locally to preview the filled state.
-  const [orders, setOrders] = useState(() => {
+  // Orders are written by checkout (addOrder) and kept for every account on
+  // this device; `orders` below exposes only the signed-in account's ones.
+  // Developers can seed esweet-orders locally to preview the filled state:
+  // seeded orders without a `userEmail` show for any account.
+  const [allOrders, setAllOrders] = useState(() => {
     const stored = readJson(ORDERS_KEY, []);
     return Array.isArray(stored) ? stored : [];
   });
@@ -79,8 +80,8 @@ export const StoreProvider = ({ children }) => {
   }, [addresses]);
 
   useEffect(() => {
-    writeJson(ORDERS_KEY, orders);
-  }, [orders]);
+    writeJson(ORDERS_KEY, allOrders);
+  }, [allOrders]);
 
   const addAddress = (newAddr) => {
     const id = `addr-${Date.now()}`;
@@ -147,15 +148,32 @@ export const StoreProvider = ({ children }) => {
     );
   };
 
+  // Called by checkout when an order is placed. The order is tagged with the
+  // signed-in account so another account on this device never sees it.
   const addOrder = (order) => {
-    if (!order) return null;
+    if (!order || !user) return null;
     const nextOrder = {
       ...order,
       id: order.id || createOrderCode(),
+      userEmail: user.email.trim().toLowerCase(),
     };
-    setOrders((current) => [nextOrder, ...current]);
+    setAllOrders((current) => {
+      const next = [nextOrder, ...current];
+      // Saved straight away, not only in the effect, so a reload right after
+      // checkout can't lose the order.
+      writeJson(ORDERS_KEY, next);
+      return next;
+    });
     return nextOrder;
   };
+
+  const orders = useMemo(() => {
+    if (!user) return [];
+    const email = user.email.trim().toLowerCase();
+    return allOrders.filter(
+      (order) => !order.userEmail || order.userEmail === email,
+    );
+  }, [allOrders, user]);
 
   const addItem = (id) => {
     setCart((current) => ({

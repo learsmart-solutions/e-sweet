@@ -14,8 +14,12 @@ const useOrderHistory = ({ orders = [], addItem, showToast }) => {
     [orders],
   );
   const pastOrders = useMemo(
-    () => orders.filter((order) => order.status !== "active"),
-    [orders],
+    // Everything except the one order shown in the active card. A second
+    // order placed while the first is still "active" (nothing marks orders
+    // delivered until there's a backend) stays listed here with its status
+    // pill, instead of disappearing.
+    () => orders.filter((order) => order !== activeOrder),
+    [orders, activeOrder],
   );
   const selectedOrder = useMemo(
     () =>

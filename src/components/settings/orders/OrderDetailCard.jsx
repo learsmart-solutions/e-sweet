@@ -10,6 +10,7 @@ import { formatNaira } from "../../../lib/money";
 import { TAKEAWAY_PACK_FEE } from "../../../lib/pricing";
 import {
   getOrderDeliveryFee,
+  getOrderDiscount,
   getOrderMeta,
   getOrderPackCount,
   getOrderPackFee,
@@ -35,6 +36,7 @@ const OrderDetailCard = ({
   const packCount = getOrderPackCount(order);
   const packFee = getOrderPackFee(order);
   const deliveryFee = getOrderDeliveryFee(order);
+  const discount = getOrderDiscount(order);
   const total = getOrderTotal(order);
 
   return (
@@ -122,6 +124,12 @@ const OrderDetailCard = ({
               <dt>Delivery fee</dt>
               <dd className="font-semibold">{formatNaira(deliveryFee)}</dd>
             </div>
+            {discount > 0 && (
+              <div className="flex items-baseline justify-between gap-3">
+                <dt>Coupon</dt>
+                <dd className="font-semibold">−{formatNaira(discount)}</dd>
+              </div>
+            )}
             <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-[#EADCCD] pt-2 text-[15px] font-extrabold">
               <dt>Total</dt>
               <dd>{formatNaira(total)}</dd>

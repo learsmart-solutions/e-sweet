@@ -138,6 +138,7 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
     addItem,
     removeItem,
     clearCart,
+    addOrder,
     coupons,
     redeemCoupon,
   } = useStore();
@@ -271,6 +272,44 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
     );
     const code = createOrderCode();
     if (coupon) redeemCoupon(coupon.id, code);
+
+    // Save the order for Settings → Order history before the cart is
+    // cleared. Fields match what components/settings/orders reads.
+    const placedAt = new Date();
+    const pad = (value) => String(value).padStart(2, "0");
+    addOrder({
+      id: code,
+      date: `${placedAt.getFullYear()}-${pad(placedAt.getMonth() + 1)}-${pad(
+        placedAt.getDate(),
+      )}`,
+      time: placedAt.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+      placedAt: placedAt.toISOString(),
+      scheduledFor:
+        when === "schedule" && scheduledAt ? scheduledAt.sentence : "",
+      type: fulfilment === "delivery" ? "Delivery" : "Pickup",
+      status: "active",
+      activeStatus: "preparing",
+      items: cartEntries.map((item) => ({
+        menuItemId: item.id,
+        name: item.name,
+        qty: item.quantity,
+        unitPrice: Number(item.price || 0),
+      })),
+      packCount,
+      packFee: packs,
+      deliveryFee: fulfilment === "delivery" ? DELIVERY_FEE : 0,
+      discount: coupon ? Math.min(coupon.amount, subtotal + packs) : 0,
+      couponId: coupon?.id ?? null,
+      total: Number(orderTotalDue || 0),
+      address: fulfilment === "delivery" ? address.trim() : "Pickup",
+      phone: phone.trim(),
+      payment: "Pay online",
+      kitchenNote: note.trim(),
+    });
+
     setCouponChoice("auto");
     setOrderCode(code);
     setPlacedTotal(orderTotalDue);

@@ -84,12 +84,16 @@ export const getOrderPackFee = (order) =>
 
 export const getOrderDeliveryFee = (order) => Number(order.deliveryFee || 0);
 
+// A referral coupon taken off at checkout (one per order).
+export const getOrderDiscount = (order) => Number(order.discount || 0);
+
 export const getOrderTotal = (order) =>
   Number(
     order.total ??
       getOrderSubtotal(order) +
         getOrderPackFee(order) +
-        getOrderDeliveryFee(order),
+        getOrderDeliveryFee(order) -
+        getOrderDiscount(order),
   );
 
 export const getOrderShortTitle = (order) => {
@@ -189,6 +193,9 @@ export const buildReceiptText = (order) => {
     `Subtotal: ${formatNaira(getOrderSubtotal(order))}`,
     `Packs: ${formatNaira(getOrderPackFee(order))}`,
     `Delivery fee: ${formatNaira(getOrderDeliveryFee(order))}`,
+    ...(getOrderDiscount(order) > 0
+      ? [`Discount: -${formatNaira(getOrderDiscount(order))}`]
+      : []),
     `Total: ${formatNaira(getOrderTotal(order))}`,
     "",
     `Address: ${order.address || "—"}`,
