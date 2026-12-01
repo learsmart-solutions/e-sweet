@@ -61,13 +61,35 @@ const ChevronDown = ({ open = false }) => (
   </svg>
 );
 
+// Same head-and-shoulders outline as the Settings nav's user icon.
+const ProfileIcon = () => (
+  <svg viewBox="0 0 18 18" className="h-[17px] w-[17px]" aria-hidden="true">
+    <path
+      d="M12 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M3 15.75c0-3 3-4.5 6-4.5s6 1.5 6 4.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 const MenuNav = ({ search, onSearchChange }) => {
   const { user, cartCount, bagTotal, logout } = useStore();
   const [userOpen, setUserOpen] = useState(false);
   const profileRef = useRef(null);
   const triggerRef = useRef(null);
   const firstName = user?.name?.split(" ")[0] || "";
-  const initial = user?.name?.trim()?.[0]?.toUpperCase() || "G";
+  const initial = user?.name?.trim()?.[0]?.toUpperCase() || "";
 
   useEffect(() => {
     if (!userOpen) return undefined;
@@ -127,12 +149,10 @@ const MenuNav = ({ search, onSearchChange }) => {
               aria-label="Open account menu"
               className="flex items-center gap-1.5 rounded-full py-1 pl-1 pr-2 text-[13px] font-bold text-ink/75 transition-colors hover:text-tomato"
             >
-              <span
-                className={`grid h-8 w-8 place-items-center rounded-full text-[12px] font-black ${
-                  user ? "bg-tomato text-white" : "bg-sand text-ink/60"
-                }`}
-              >
-                {user ? initial : "G"}
+              {/* Signed-in users see their initial; guests (and accounts
+                  without a name) see the profile icon. */}
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-tomato text-[12px] font-black text-white">
+                {user && initial ? initial : <ProfileIcon />}
               </span>
               <span className="hidden max-w-[72px] truncate sm:inline">
                 {user ? firstName : "Log in"}
