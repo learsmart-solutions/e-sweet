@@ -1,13 +1,7 @@
 import React, { useRef } from "react";
 import usePauseOffscreen from "../../hooks/usePauseOffscreen";
-import {
-  motion,
-  useReducedMotion,
-  useScroll,
-  useSpring,
-  useTransform,
-  useVelocity,
-} from "framer-motion";
+import { motion } from "framer-motion";
+import { useScrollTilt } from "./animations/hooks";
 
 const items = [
   "Smoky jollof",
@@ -19,22 +13,9 @@ const items = [
 ];
 
 const Marquee = () => {
-  const reduceMotion = useReducedMotion();
   const sectionRef = useRef(null);
   usePauseOffscreen(sectionRef);
-  const { scrollY } = useScroll();
-  const velocity = useVelocity(scrollY);
-  const smoothVelocity = useSpring(velocity, {
-    stiffness: 300,
-    damping: 30,
-    mass: 0.4,
-  });
-
-  const tilt = useTransform(smoothVelocity, (value) => {
-    if (reduceMotion) return 0;
-    const clamped = Math.max(-2500, Math.min(2500, value));
-    return (clamped / 2500) * -2.5;
-  });
+  const tilt = useScrollTilt();
 
   return (
     <section
