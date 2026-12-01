@@ -79,13 +79,15 @@ const useOrderHistory = ({ orders = [], orderCode = null, reorderItems, showToas
       window.history.back();
       return;
     }
-    // Opened straight from a link (e.g. "Track order" on Settings home).
+    // Opened straight from a shared or bookmarked link.
     navigate(ORDERS_PATH, { replace: true, scroll: false });
   }, []);
 
   const handleTrack = useCallback(() => {
     if (!activeOrder) return;
-    const link = whatsappLink(`Hi, where's order ${activeOrder.id}?`);
+    const link = whatsappLink(
+      `Hey e'sweet, I want to track my order (#${activeOrder.id}).`,
+    );
     if (!link) {
       showToast("WhatsApp is unavailable right now.", "error");
       return;

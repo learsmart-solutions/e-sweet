@@ -21,7 +21,6 @@ import ReportOrderDialog from "../components/settings/orders/ReportOrderDialog";
 import ReorderDialog from "../components/settings/orders/ReorderDialog";
 import useOrderHistory, {
   ORDERS_PATH,
-  orderPath,
 } from "../components/settings/orders/useOrderHistory";
 import useOrdersRequest from "../components/settings/orders/useOrdersRequest";
 import { getActiveOrderCard } from "../components/settings/orders/orderUtils";
@@ -304,7 +303,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
       {activeOrderCard && (
         <ActiveOrderCard
           order={activeOrderCard}
-          trackTo={orderPath(activeOrderCard.code)}
+          onTrack={orderHistory.handleTrack}
         />
       )}
     </>

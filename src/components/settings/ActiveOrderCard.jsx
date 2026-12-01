@@ -1,5 +1,4 @@
 import React from "react";
-import { Link } from "../../lib/router";
 import { buttonVariants } from "./settingsStyles";
 import truckIcon from "../../assets/icons/settings/truck.svg";
 
@@ -14,8 +13,9 @@ import truckIcon from "../../assets/icons/settings/truck.svg";
 //
 // Settings renders this card for the newest order still in its active
 // window (lib/orders isOrderActive). One bar per stage: Received → Cooking
-// → On the way → Delivered. "Track order" opens that order's details.
-const ActiveOrderCard = ({ order, trackTo }) => {
+// → On the way → Delivered. "Track order" messages e'sweet on WhatsApp,
+// the same as on Order history.
+const ActiveOrderCard = ({ order, onTrack }) => {
   const totalSteps = order.totalSteps ?? 3;
 
   return (
@@ -59,9 +59,9 @@ const ActiveOrderCard = ({ order, trackTo }) => {
         ))}
       </div>
 
-      <Link to={trackTo} className={buttonVariants.ink}>
+      <button type="button" onClick={onTrack} className={buttonVariants.ink}>
         Track order →
-      </Link>
+      </button>
     </section>
   );
 };
