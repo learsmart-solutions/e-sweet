@@ -125,9 +125,10 @@ export const useScrollTrack = (sectionRef) => {
   return { viewportRef, trackRef, x };
 };
 
-// Time each review stays on top while the deck auto-shuffles. Long enough to
-// read a one-line quote.
-const SHUFFLE_MS = 3000;
+// Time each review stays on top while the deck auto-shuffles, counted from
+// the start of the swap (which itself takes about half a second). Still
+// enough to read a one-line quote.
+const SHUFFLE_MS = 2000;
 
 const nextOrder = (order) => [...order.slice(1), order[0]];
 
