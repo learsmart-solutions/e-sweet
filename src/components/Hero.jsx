@@ -227,6 +227,31 @@ const MobileLandingDust = ({ opacity }) => (
   </motion.div>
 );
 
+// Target for the nav's Home link (`#home`). It covers the last screen of the
+// hero, so scrolling to it lands on the finished brand reveal instead of the
+// start of the container and smoke sequence. With reduced motion the hero is
+// a single screen and this sits at its top.
+const HomeAnchor = () => (
+  <div
+    id="home"
+    aria-hidden="true"
+    className="pointer-events-none absolute inset-x-0 bottom-0 h-dvh"
+  />
+);
+
+// Home from another page loads "/#home". The browser looks for the anchor
+// before React has rendered it, so it can't scroll there by itself; jump to
+// it once the hero is on the page.
+const useScrollToHomeOnLoad = () => {
+  useEffect(() => {
+    if (window.location.hash !== "#home") return undefined;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById("home")?.scrollIntoView({ behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+};
+
 const Hero = ({ onNavChange }) => {
   const sectionRef = useRef(null);
   const stickyRef = useRef(null);
@@ -236,6 +261,7 @@ const Hero = ({ onNavChange }) => {
 
   usePauseOffscreen(sectionRef);
   useDecodeImages(isPhone ? phoneFrames : desktopFrames);
+  useScrollToHomeOnLoad();
 
   const staticReveal = useMotionValue(1);
   const staticOrbit = useMotionValue(0.9);
@@ -362,6 +388,7 @@ const Hero = ({ onNavChange }) => {
         ref={sectionRef}
         className="relative min-h-svh overflow-hidden bg-cream-hero"
       >
+        <HomeAnchor />
         <BrandHero reveal={staticReveal} orbitOpacity={staticOrbit} />
       </section>
     );
@@ -375,6 +402,7 @@ const Hero = ({ onNavChange }) => {
         isPhone ? "h-[260vh]" : "h-[320vh]"
       }`}
     >
+      <HomeAnchor />
       <div className="es-sticky" ref={stickyRef}>
         {isPhone ? (
           <>
