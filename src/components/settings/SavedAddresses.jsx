@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import arrowLeftIcon from "../../assets/icons/settings/arrow-left.svg";
 import FormError from "../FormError";
+import { NoInternet, OfflineBanner } from "./OfflineState";
 
 // Icons matching Figma node 429-10536
 export const HomeIcon = () => (
@@ -808,18 +809,78 @@ export const DeleteAddressDialog = ({
   );
 };
 
-// 7. Main Container Component
+// 7. Loading skeleton. Figma has no loading frame for Saved addresses, so
+// this follows Order history's skeleton with the address card's shapes:
+// icon and label, address lines, actions, then the "Add" card.
+const Bar = ({ className }) => (
+  <span aria-hidden="true" className={`block max-w-full bg-sand ${className}`} />
+);
+
+const AddressCardSkeleton = () => (
+  <div className="flex flex-col gap-3 rounded-[22px] bg-cream-light p-4 sm:p-5">
+    <div className="flex items-center gap-2.5">
+      <Bar className="size-10 shrink-0 rounded-full" />
+      <Bar className="h-4 w-[90px] rounded-[6px]" />
+    </div>
+    <Bar className="h-3 w-[240px] rounded-[6px]" />
+    <Bar className="h-9 w-full rounded-[10px]" />
+    <div className="flex items-center gap-4 pt-0.5">
+      <Bar className="h-3 w-10 rounded-[6px]" />
+      <Bar className="h-3 w-14 rounded-[6px]" />
+    </div>
+  </div>
+);
+
+const AddressesLoading = () => (
+  <div
+    role="status"
+    aria-label="Loading your saved addresses"
+    className="grid w-full grid-cols-1 gap-4 motion-safe:animate-pulse sm:grid-cols-2 lg:gap-5"
+  >
+    <AddressCardSkeleton />
+    <AddressCardSkeleton />
+    <Bar className="h-16 w-full rounded-[16px] bg-sand/60" />
+  </div>
+);
+
+// 8. Main Container Component. Settings owns the request state
+// (useAddressesRequest) so its desktop "Add address" button waits too.
 const SavedAddresses = ({
+  layout,
   addresses = [],
+  loading = false,
+  offline = false,
+  stale = false,
+  onRetry,
   onAdd,
   onEdit,
   onDelete,
   onSetDefault,
 }) => {
+  const desktop = layout === "desktop";
   const isEmpty = addresses.length === 0;
 
+  if (offline) {
+    return (
+      <div className="flex w-full flex-col gap-4">
+        <OfflineBanner
+          desktop={desktop}
+          message="We'll load your saved addresses when you're back online."
+        />
+        <NoInternet
+          what="your saved addresses"
+          onRetry={onRetry}
+          desktop={desktop}
+        />
+      </div>
+    );
+  }
+
+  if (loading) return <AddressesLoading />;
+
   return (
-    <div className="w-full">
+    <div className="flex w-full flex-col gap-4">
+      {stale && <OfflineBanner desktop={desktop} />}
       {isEmpty ? (
         <EmptyAddressesState onAdd={onAdd} />
       ) : (

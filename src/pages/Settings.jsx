@@ -26,6 +26,7 @@ import useOrderHistory, {
 import useOrdersRequest from "../components/settings/orders/useOrdersRequest";
 import { getActiveOrderCard } from "../components/settings/orders/orderUtils";
 import { DESKTOP_QUERY } from "../components/settings/settingsStyles";
+import useAddressesRequest from "../components/settings/useAddressesRequest";
 import {
   BottomSignOutButton,
   LegalInfo,
@@ -65,6 +66,9 @@ const parseRoute = (route) => {
   }
   return { sectionRoute: route, orderCode: null };
 };
+
+const OFFLINE_SAVE_MESSAGE =
+  "You're offline, so that wasn't saved. Try again when you're back online.";
 
 // Settings renders a phone tree and a desktop tree and hides one with CSS.
 // Only the visible copy mounts a section page, so a page never runs twice
@@ -109,6 +113,11 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   const isAddresses = route === `${SETTINGS_PATH}/addresses`;
   const title = section?.label ?? "Settings";
   const phone = user ? formatPhone(user.phone) : "";
+  const addressesRequest = useAddressesRequest(
+    user?.email,
+    Boolean(user) && isAddresses,
+  );
+  const { online } = addressesRequest;
 
   // Stable so the dialog's focus and key handlers are not re-attached on
   // every render.
@@ -153,8 +162,15 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   );
   const cancelDeleteAddress = useCallback(() => setDeleteTarget(null), []);
 
+  // Nothing can reach the server while offline: the handlers below say so
+  // and leave the form or dialog open (nothing typed is lost) instead of
+  // looking saved.
   const saveAddress = useCallback(
     (data) => {
+      if (!online) {
+        showToast(OFFLINE_SAVE_MESSAGE);
+        return;
+      }
       if (addressModal.mode === "edit" && addressModal.address?.id) {
         updateAddress(addressModal.address.id, data);
       } else {
@@ -163,25 +179,40 @@ const Settings = ({ route = SETTINGS_PATH }) => {
       closeAddressModal();
       showToast("Address saved");
     },
-    [addressModal, addAddress, updateAddress, closeAddressModal, showToast],
+    [
+      online,
+      addressModal,
+      addAddress,
+      updateAddress,
+      closeAddressModal,
+      showToast,
+    ],
   );
 
   const confirmDeleteAddress = useCallback(
     (id) => {
+      if (!online) {
+        showToast(OFFLINE_SAVE_MESSAGE);
+        return;
+      }
       deleteAddress(id);
       setDeleteTarget(null);
       setAddressModal((prev) => ({ ...prev, open: false }));
       showToast("Address deleted");
     },
-    [deleteAddress, showToast],
+    [online, deleteAddress, showToast],
   );
 
   const makeDefaultAddress = useCallback(
     (id) => {
+      if (!online) {
+        showToast(OFFLINE_SAVE_MESSAGE);
+        return;
+      }
       setDefaultAddress(id);
       showToast("Default address updated");
     },
-    [setDefaultAddress, showToast],
+    [online, setDefaultAddress, showToast],
   );
 
   // Signing out leaves the visitor on this page, which then shows the
@@ -215,6 +246,10 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   const pageProps = {
     addresses: {
       addresses,
+      loading: addressesRequest.loading,
+      offline: addressesRequest.offline,
+      stale: addressesRequest.stale,
+      onRetry: addressesRequest.retry,
       onAdd: openAddAddress,
       onEdit: openEditAddress,
       onDelete: requestDeleteAddress,
@@ -320,7 +355,9 @@ const Settings = ({ route = SETTINGS_PATH }) => {
                 <h1 className="min-w-0 flex-1 font-display text-[36px] font-extrabold tracking-[-0.03em] text-ink">
                   {title}
                 </h1>
-                {isAddresses && addresses.length > 0 && (
+                {isAddresses &&
+                  addressesRequest.loaded &&
+                  addresses.length > 0 && (
                   <button
                     type="button"
                     onClick={openAddAddress}
