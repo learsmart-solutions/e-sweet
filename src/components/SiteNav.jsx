@@ -4,6 +4,7 @@ import { Link } from "../lib/router";
 import BrandLogo from "./BrandLogo";
 
 const links = [
+  { label: "Home", href: "#top" },
   { label: "Our story", href: "#story" },
   { label: "Menu", href: "#menu" },
   { label: "How it works", href: "#how" },
