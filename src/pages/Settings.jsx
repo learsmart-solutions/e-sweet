@@ -59,10 +59,17 @@ const sectionPages = {
 
 // /settings/orders/ES-1042 is Order history with that order open. Returns
 // the section's own route and the order code (null when there is none).
+// A malformed code (e.g. /settings/orders/%E0%A4%A) can't be decoded; it's
+// treated as no order selected instead of crashing the page.
 const parseRoute = (route) => {
   if (route.startsWith(`${ORDERS_PATH}/`)) {
-    const code = decodeURIComponent(route.slice(ORDERS_PATH.length + 1));
-    return { sectionRoute: ORDERS_PATH, orderCode: code || null };
+    let code = null;
+    try {
+      code = decodeURIComponent(route.slice(ORDERS_PATH.length + 1)) || null;
+    } catch {
+      code = null;
+    }
+    return { sectionRoute: ORDERS_PATH, orderCode: code };
   }
   return { sectionRoute: route, orderCode: null };
 };
@@ -92,7 +99,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     deleteAddress,
     setDefaultAddress,
     ordersVersion,
-    addItem,
+    reorderItems,
     notifications,
     updateNotification,
   } = useStore();
@@ -140,7 +147,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   const orderHistory = useOrderHistory({
     orders,
     orderCode,
-    addItem,
+    reorderItems,
     showToast,
   });
 

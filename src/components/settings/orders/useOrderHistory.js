@@ -24,7 +24,7 @@ const useNow = (intervalMs = 60 * 1000) => {
 // orders request returned (newest first); `orderCode` is the :code from
 // /settings/orders/:code, which is the selected order. On phone that URL
 // opens the details screen, so the phone's Back button closes it.
-const useOrderHistory = ({ orders = [], orderCode = null, addItem, showToast }) => {
+const useOrderHistory = ({ orders = [], orderCode = null, reorderItems, showToast }) => {
   const now = useNow();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [reportOrder, setReportOrder] = useState(null);
@@ -141,19 +141,21 @@ const useOrderHistory = ({ orders = [], orderCode = null, addItem, showToast }) 
   );
 
   // Any order that isn't active can be reordered. Items no longer on
-  // today's menu are skipped; the dialog says which.
+  // today's menu are skipped; the dialog says which. The bag is set to the
+  // order's quantities rather than added to, so reordering twice doesn't
+  // double the bag.
   const handleReorder = useCallback(
     (order) => {
       if (order.isActive) return;
-      getAvailableItems(order).forEach((item) => {
-        if (!item.menuItemId) return;
-        for (let count = 0; count < Number(item.qty || 1); count += 1) {
-          addItem(item.menuItemId);
-        }
-      });
+      reorderItems(
+        getAvailableItems(order).map((item) => ({
+          id: item.menuItemId,
+          qty: item.qty,
+        })),
+      );
       setReorderOrder(order);
     },
-    [addItem],
+    [reorderItems],
   );
 
   const handleGoToBag = useCallback(() => {

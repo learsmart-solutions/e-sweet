@@ -215,6 +215,25 @@ export const StoreProvider = ({ children }) => {
     }));
   };
 
+  // Reorder: put an old order's items in the bag at that order's quantities.
+  // Quantities are set, not added, so tapping Reorder again (or reordering
+  // while those items are still in the bag) never doubles them. Items
+  // already in the bag at a higher quantity are left as they are.
+  const reorderItems = (items) => {
+    const wanted = {};
+    items.forEach(({ id, qty }) => {
+      if (!id) return;
+      wanted[id] = (wanted[id] || 0) + Math.max(1, Number(qty) || 1);
+    });
+    setCart((current) => {
+      const next = { ...current };
+      Object.entries(wanted).forEach(([id, qty]) => {
+        next[id] = Math.max(next[id] || 0, qty);
+      });
+      return next;
+    });
+  };
+
   const removeItem = (id) => {
     setCart((current) => {
       const next = { ...current };
@@ -340,6 +359,7 @@ export const StoreProvider = ({ children }) => {
     notifications,
     updateNotification,
     addItem,
+    reorderItems,
     removeItem,
     clearCart,
     signup,
