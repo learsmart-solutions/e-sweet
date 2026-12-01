@@ -128,41 +128,36 @@ export const useScrollTrack = (sectionRef) => {
 // Time each review stays on top while the deck auto-shuffles. Long enough to
 // read a one-line quote.
 const SHUFFLE_MS = 3000;
-// Short pause before the first shuffle, so a mouse passing over the deck
-// doesn't trigger it.
-const HOVER_DELAY_MS = 420;
 
 const nextOrder = (order) => [...order.slice(1), order[0]];
 
-// Testimonials: `order` lists card indexes from top to bottom. `advance` sends
-// the top card to the back; while `hovering` is true the deck shuffles itself
-// (never with reduced motion).
-export const useDeckShuffle = (count) => {
+// Testimonials: `order` lists card indexes from top to bottom, and `advance`
+// sends the top card to the back. The deck shuffles itself every SHUFFLE_MS
+// while it is on screen, hovered or not. It holds still only while it has
+// keyboard focus (`setKeyboardFocus`), so someone tabbing through can read a
+// card, and never moves on its own with reduced motion. Any shuffle,
+// automatic or a tap, restarts the timer.
+export const useDeckShuffle = (count, deckRef) => {
   const [order, setOrder] = useState(() =>
     Array.from({ length: count }, (_, index) => index),
   );
-  const [hovering, setHovering] = useState(false);
+  const [keyboardFocus, setKeyboardFocus] = useState(false);
+  const onScreen = useInView(deckRef, { amount: 0.5 });
   const reduceMotion = useReducedMotion();
 
   const advance = useCallback(() => {
     setOrder((current) => nextOrder(current));
   }, []);
 
+  const paused = keyboardFocus || !onScreen || reduceMotion;
+
   useEffect(() => {
-    if (!hovering || reduceMotion) return undefined;
+    if (paused) return undefined;
+    const timer = window.setTimeout(advance, SHUFFLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [advance, order, paused]);
 
-    let interval;
-    const first = window.setTimeout(() => {
-      advance();
-      interval = window.setInterval(advance, SHUFFLE_MS);
-    }, HOVER_DELAY_MS);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(interval);
-    };
-  }, [advance, hovering, reduceMotion]);
-
-  return { order, advance, setHovering, reduceMotion };
+  return { order, advance, setKeyboardFocus, reduceMotion };
 };
 
 // Counts up from 0 to `value`, slowing towards the end, once the number
