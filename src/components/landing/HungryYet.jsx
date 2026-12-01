@@ -1,6 +1,7 @@
 import React, { useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { navigate } from "../../lib/router";
+import { hungryLetter, hungryLine, scrollIn } from "./animations/presets";
 import usePauseOffscreen from "../../hooks/usePauseOffscreen";
 import floatJollof from "../../assets/float-jollof.png";
 import floatFries from "../../assets/float-fries.png";
@@ -62,19 +63,7 @@ const HungryYet = () => {
                 key={`${letter}-${index}`}
                 aria-hidden="true"
                 className="inline-block"
-                initial={
-                  reduceMotion ? false : { y: 42, opacity: 0, rotate: 3 }
-                }
-                whileInView={
-                  reduceMotion ? undefined : { y: 0, opacity: 1, rotate: 0 }
-                }
-                viewport={{ once: true, amount: 0.45 }}
-                transition={{
-                  delay: index * 0.035,
-                  type: "spring",
-                  stiffness: 250,
-                  damping: 18,
-                }}
+                {...scrollIn(reduceMotion, hungryLetter(index))}
               >
                 {letter}
               </motion.span>
@@ -83,10 +72,7 @@ const HungryYet = () => {
         </h2>
 
         <motion.p
-          initial={reduceMotion ? false : { y: 18, opacity: 0 }}
-          whileInView={reduceMotion ? undefined : { y: 0, opacity: 1 }}
-          viewport={{ once: true, amount: 0.5 }}
-          transition={{ delay: 0.3, duration: 0.6, ease: "easeOut" }}
+          {...scrollIn(reduceMotion, hungryLine(0.3))}
           className="mt-3 text-[clamp(0.95rem,1.4vw,1.15rem)] text-ink/70 sm:mt-4"
         >
           Your order can be ready in about 15 minutes.
@@ -98,10 +84,7 @@ const HungryYet = () => {
             event.preventDefault();
             navigate("/menu");
           }}
-          initial={reduceMotion ? false : { y: 18, opacity: 0 }}
-          whileInView={reduceMotion ? undefined : { y: 0, opacity: 1 }}
-          viewport={{ once: true, amount: 0.5 }}
-          transition={{ delay: 0.42, duration: 0.6, ease: "easeOut" }}
+          {...scrollIn(reduceMotion, hungryLine(0.42))}
           className="mt-7 inline-flex items-center justify-center gap-2 rounded-full bg-tomato px-8 py-4 text-[15px] font-bold text-white shadow-[0_4px_0_#a5130c,0_16px_30px_rgba(180,30,20,0.24)] transition-transform duration-200 hover:-translate-y-0.5 hover:bg-[#bf1f18] active:translate-y-0"
         >
           Start your order

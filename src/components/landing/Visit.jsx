@@ -1,6 +1,7 @@
 import React from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import Reveal from "./Reveal";
+import { scrollIn, visitCard, visitPin } from "./animations/presets";
 import { contactPhoneLink } from "../../lib/contact";
 
 const hours = [
@@ -34,24 +35,13 @@ const VisitMap = () => {
         />
 
         <motion.div
-          initial={reduceMotion ? false : { y: 18, opacity: 0 }}
-          whileInView={reduceMotion ? undefined : { y: 0, opacity: 1 }}
-          viewport={{ once: true, amount: 0.4 }}
-          transition={{ delay: 0.35, duration: 0.55, ease: "easeOut" }}
+          {...scrollIn(reduceMotion, visitCard)}
           className="absolute inset-x-3 bottom-3 rounded-2xl border border-white/70 bg-cream-light/95 p-3.5 shadow-[0_14px_35px_rgba(30,20,10,0.22)] backdrop-blur-md sm:inset-x-4 sm:bottom-4 sm:p-4"
         >
           <div className="flex items-start gap-3">
             <motion.span
               aria-hidden="true"
-              initial={reduceMotion ? false : { y: -16, opacity: 0 }}
-              whileInView={reduceMotion ? undefined : { y: 0, opacity: 1 }}
-              viewport={{ once: true, amount: 0.5 }}
-              transition={{
-                delay: 0.7,
-                type: "spring",
-                stiffness: 280,
-                damping: 13,
-              }}
+              {...scrollIn(reduceMotion, visitPin)}
               className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-tomato text-white shadow-[0_4px_0_#a5130c]"
             >
               <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none">

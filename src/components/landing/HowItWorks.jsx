@@ -1,6 +1,7 @@
 import React from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import Reveal from "./Reveal";
+import { howRoute, howStep, scrollIn } from "./animations/presets";
 
 const PhoneIcon = () => (
   <svg viewBox="0 0 32 32" className="h-9 w-9 sm:h-10 sm:w-10" aria-hidden="true">
@@ -123,12 +124,7 @@ const HowItWorks = () => {
               stroke="#d7261e"
               strokeWidth="3"
               strokeLinecap="round"
-              initial={reduceMotion ? false : { pathLength: 0, opacity: 0 }}
-              whileInView={
-                reduceMotion ? undefined : { pathLength: 1, opacity: 1 }
-              }
-              viewport={{ once: true, amount: 0.4 }}
-              transition={{ duration: 1.5, ease: "easeInOut" }}
+              {...scrollIn(reduceMotion, howRoute)}
             />
           </svg>
 
@@ -136,19 +132,7 @@ const HowItWorks = () => {
             {steps.map((step, index) => (
               <motion.article
                 key={step.number}
-                initial={
-                  reduceMotion ? false : { opacity: 0, y: 30, scale: 0.97 }
-                }
-                whileInView={
-                  reduceMotion ? undefined : { opacity: 1, y: 0, scale: 1 }
-                }
-                viewport={{ once: true, amount: 0.3 }}
-                transition={{
-                  delay: index * 0.12,
-                  type: "spring",
-                  stiffness: 220,
-                  damping: 24,
-                }}
+                {...scrollIn(reduceMotion, howStep(index))}
                 className="relative z-10 rounded-2xl bg-cream p-6 shadow-[0_16px_36px_rgba(80,50,20,0.06)] lg:p-8"
               >
                 <span className="absolute right-5 top-5 font-display text-[30px] font-black leading-none tracking-[-0.04em] text-[#e8c9a4] lg:right-6 lg:top-6 lg:text-[38px]">
