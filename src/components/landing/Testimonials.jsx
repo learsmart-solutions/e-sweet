@@ -79,9 +79,6 @@ const TestimonialStack = () => {
           );
         })}
       </div>
-      <p className="mt-5 text-center text-[11px] font-semibold uppercase tracking-[0.18em] text-cream/55">
-        Tap to shuffle
-      </p>
     </Reveal>
   );
 };
