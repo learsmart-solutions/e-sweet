@@ -15,6 +15,16 @@ import SavedAddresses, {
 } from "../components/settings/SavedAddresses";
 import Toast from "../components/settings/Toast";
 import useMediaQuery from "../hooks/useMediaQuery";
+import OrderHistory from "../components/settings/orders/OrderHistory";
+import MobileOrderDetail from "../components/settings/orders/MobileOrderDetail";
+import ReportOrderDialog from "../components/settings/orders/ReportOrderDialog";
+import ReorderDialog from "../components/settings/orders/ReorderDialog";
+import useOrderHistory, {
+  ORDERS_PATH,
+} from "../components/settings/orders/useOrderHistory";
+import useOrdersRequest from "../components/settings/orders/useOrdersRequest";
+import { getActiveOrderCard } from "../components/settings/orders/orderUtils";
+import { DESKTOP_QUERY } from "../components/settings/settingsStyles";
 import useAddressesRequest from "../components/settings/useAddressesRequest";
 import {
   BottomSignOutButton,
@@ -42,14 +52,29 @@ const ComingSoon = ({ label }) => (
 const sectionPages = {
   addresses: SavedAddresses,
   referral: Referral,
+  orders: OrderHistory,
   notifications: Notifications,
+};
+
+// /settings/orders/ES-1042 is Order history with that order open. Returns
+// the section's own route and the order code (null when there is none).
+// A malformed code (e.g. /settings/orders/%E0%A4%A) can't be decoded; it's
+// treated as no order selected instead of crashing the page.
+const parseRoute = (route) => {
+  if (route.startsWith(`${ORDERS_PATH}/`)) {
+    let code = null;
+    try {
+      code = decodeURIComponent(route.slice(ORDERS_PATH.length + 1)) || null;
+    } catch {
+      code = null;
+    }
+    return { sectionRoute: ORDERS_PATH, orderCode: code };
+  }
+  return { sectionRoute: route, orderCode: null };
 };
 
 const OFFLINE_SAVE_MESSAGE =
   "You're offline, so that wasn't saved. Try again when you're back online.";
-
-// Matches Tailwind's `lg`, where Settings switches to the desktop layout.
-const DESKTOP_QUERY = "(min-width: 1024px)";
 
 // Settings renders a phone tree and a desktop tree and hides one with CSS.
 // Only the visible copy mounts a section page, so a page never runs twice
@@ -72,6 +97,8 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     updateAddress,
     deleteAddress,
     setDefaultAddress,
+    ordersVersion,
+    reorderItems,
     notifications,
     updateNotification,
   } = useStore();
@@ -85,8 +112,10 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [toast, setToast] = useState(null);
 
-  const section = settingsItems.find((item) => item.to === route);
+  const { sectionRoute, orderCode } = parseRoute(route);
+  const section = settingsItems.find((item) => item.to === sectionRoute);
   const isHome = !section;
+  const isOrders = sectionRoute === ORDERS_PATH;
   const isAddresses = route === `${SETTINGS_PATH}/addresses`;
   const title = section?.label ?? "Settings";
   const phone = user ? formatPhone(user.phone) : "";
@@ -102,10 +131,24 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   const closeConfirm = useCallback(() => setConfirmOpen(false), []);
 
   const showToast = useCallback(
-    (message) => setToast({ message, id: Date.now() }),
+    (message, tone = "info") => setToast({ message, tone, id: Date.now() }),
     [],
   );
   const clearToast = useCallback(() => setToast(null), []);
+
+  // One orders request feeds both Order history and the active-order card
+  // on Settings home, so both render what the request returned.
+  const ordersRequest = useOrdersRequest(user, {
+    enabled: Boolean(user) && (isHome || isOrders),
+    version: ordersVersion,
+  });
+  const orders = ordersRequest.orders;
+  const orderHistory = useOrderHistory({
+    orders,
+    orderCode,
+    reorderItems,
+    showToast,
+  });
 
   const openAddAddress = useCallback(
     () => setAddressModal({ open: true, mode: "add", address: null }),
@@ -186,9 +229,22 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     logout();
   };
 
-  // TODO: orders are not stored yet. Pass the in-progress order here once
-  // they are, and the red card will show.
-  const activeOrder = null;
+  const activeOrderCard = getActiveOrderCard(orderHistory.activeOrder);
+
+  const historyProps = {
+    orders,
+    loading: ordersRequest.loading,
+    offline: ordersRequest.offline,
+    stale: ordersRequest.stale,
+    onRetry: ordersRequest.retry,
+    activeOrder: orderHistory.activeOrder,
+    pastOrders: orderHistory.pastOrders,
+    selectedOrder: orderHistory.selectedOrder,
+    detailProps: orderHistory.detailProps,
+    onSelect: orderHistory.handleSelect,
+    onTrack: orderHistory.handleTrack,
+    onReorder: orderHistory.handleReorder,
+  };
 
   // Props for section pages that need state owned here. Saved addresses
   // keep their form, delete dialog and toast in this component, rendered
@@ -205,6 +261,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
       onDelete: requestDeleteAddress,
       onSetDefault: makeDefaultAddress,
     },
+    orders: historyProps,
     notifications: {
       user,
       notifications,
@@ -243,10 +300,10 @@ const Settings = ({ route = SETTINGS_PATH }) => {
         phone={phone}
         editTo={`${SETTINGS_PATH}/profile`}
       />
-      {activeOrder && (
+      {activeOrderCard && (
         <ActiveOrderCard
-          order={activeOrder}
-          trackTo={`${SETTINGS_PATH}/orders`}
+          order={activeOrderCard}
+          onTrack={orderHistory.handleTrack}
         />
       )}
     </>
@@ -348,6 +405,26 @@ const Settings = ({ route = SETTINGS_PATH }) => {
         onConfirm={confirmDeleteAddress}
       />
       <Toast toast={toast} onDone={clearToast} />
+
+      <MobileOrderDetail
+        open={orderHistory.mobileDetailOpen}
+        order={orderHistory.selectedOrder}
+        onClose={orderHistory.closeMobileDetail}
+        detailProps={orderHistory.detailProps}
+      />
+      <ReportOrderDialog
+        open={Boolean(orderHistory.reportOrder)}
+        order={orderHistory.reportOrder}
+        onClose={orderHistory.closeReport}
+        onSent={orderHistory.handleReportSent}
+      />
+      <ReorderDialog
+        open={Boolean(orderHistory.reorderOrder)}
+        order={orderHistory.reorderOrder}
+        onClose={orderHistory.closeReorder}
+        onGoToBag={orderHistory.handleGoToBag}
+        onBrowseMenu={orderHistory.handleBrowseMenu}
+      />
 
       <SignOutDialog
         open={confirmOpen && Boolean(user)}
