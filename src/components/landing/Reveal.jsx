@@ -1,5 +1,6 @@
 import React from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import { reveal, scrollIn } from "./animations/presets";
 
 const Reveal = ({
   children,
@@ -14,10 +15,7 @@ const Reveal = ({
   return (
     <motion.div
       className={className}
-      initial={reduceMotion ? false : { opacity: 0, y }}
-      whileInView={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-      viewport={{ once, amount }}
-      transition={{ duration: 0.7, delay, ease: [0.2, 0.75, 0.2, 1] }}
+      {...scrollIn(reduceMotion, reveal({ y, delay, once, amount }))}
     >
       {children}
     </motion.div>
