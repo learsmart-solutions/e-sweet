@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import React from "react";
+import { motion } from "framer-motion";
 import Reveal from "./Reveal";
+import { useDeckShuffle } from "./animations/hooks";
+import { deckCard } from "./animations/presets";
 
 const testimonials = [
   {
@@ -17,42 +19,15 @@ const testimonials = [
   },
 ];
 
-const nextOrder = (order) => [...order.slice(1), order[0]];
-
-// Time each review stays on top while the deck auto-shuffles. Long enough to
-// read a one-line quote.
-const SHUFFLE_MS = 3000;
-// Short pause before the first shuffle, so a mouse passing over the deck
-// doesn't trigger it.
-const HOVER_DELAY_MS = 420;
-
 // Phones send mouseenter on tap but mouseleave only when you tap somewhere
 // else, so a tap would start a shuffle that never stops. Only a real mouse
 // counts as hovering; touch users tap to advance instead.
 const isMouse = (event) => event.pointerType === "mouse";
 
 const TestimonialStack = () => {
-  const [order, setOrder] = useState([0, 1, 2]);
-  const [hovering, setHovering] = useState(false);
-  const reduceMotion = useReducedMotion();
-
-  const advance = useCallback(() => {
-    setOrder((current) => nextOrder(current));
-  }, []);
-
-  useEffect(() => {
-    if (!hovering || reduceMotion) return undefined;
-
-    let interval;
-    const first = window.setTimeout(() => {
-      advance();
-      interval = window.setInterval(advance, SHUFFLE_MS);
-    }, HOVER_DELAY_MS);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(interval);
-    };
-  }, [advance, hovering, reduceMotion]);
+  const { order, advance, setHovering, reduceMotion } = useDeckShuffle(
+    testimonials.length,
+  );
 
   const handleKeyDown = (event) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -80,16 +55,7 @@ const TestimonialStack = () => {
               key={testimonial.author}
               className="absolute inset-x-0 top-0 h-[290px] sm:h-[315px]"
               style={{ zIndex: testimonials.length - position }}
-              animate={{
-                y: position * 18,
-                scale: 1 - position * 0.035,
-                rotate: position === 0 ? 0 : position === 1 ? -1.1 : 1.2,
-              }}
-              transition={
-                reduceMotion
-                  ? { duration: 0 }
-                  : { type: "spring", stiffness: 220, damping: 26, mass: 0.8 }
-              }
+              {...deckCard(position, reduceMotion)}
             >
               <figure className="testimonial-card flex h-full flex-col bg-cream p-7 text-ink shadow-[0_22px_45px_rgba(90,10,5,0.24)] sm:p-8">
                 <div
