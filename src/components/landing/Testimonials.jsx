@@ -21,15 +21,13 @@ const testimonials = [
 
 const TestimonialStack = () => {
   const deckRef = useRef(null);
-  const { order, advance, setKeyboardFocus, reduceMotion } = useDeckShuffle(
-    testimonials.length,
-    deckRef,
-  );
+  const { order, step, setHovering, setKeyboardFocus, reduceMotion } =
+    useDeckShuffle(testimonials.length, deckRef);
 
   const handleKeyDown = (event) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      advance();
+      step();
     }
   };
 
@@ -38,16 +36,24 @@ const TestimonialStack = () => {
       <div
         ref={deckRef}
         className="relative mx-auto h-[340px] w-full max-w-[430px] cursor-pointer rounded-[26px] outline-none focus-visible:ring-2 focus-visible:ring-gold/70 focus-visible:ring-offset-4 focus-visible:ring-offset-tomato sm:h-[370px]"
-        // Only keyboard focus pauses the deck. A click or tap also focuses
-        // it, and that shouldn't stop the auto-shuffle.
+        // Phones send pointerenter on tap but pointerleave only when you tap
+        // somewhere else, so only a real mouse counts as hovering. Touch users
+        // stop the deck by tapping it (see `step`). A click or tap also
+        // focuses the deck, so only keyboard focus counts as focus here.
+        onPointerEnter={(event) =>
+          event.pointerType === "mouse" && setHovering(true)
+        }
+        onPointerLeave={(event) =>
+          event.pointerType === "mouse" && setHovering(false)
+        }
         onFocus={(event) =>
           setKeyboardFocus(event.currentTarget.matches(":focus-visible"))
         }
         onBlur={() => setKeyboardFocus(false)}
-        onClick={advance}
+        onClick={step}
         onKeyDown={handleKeyDown}
         role="group"
-        aria-label="Customer reviews. They change every few seconds; tap or press Enter for the next one."
+        aria-label="Customer reviews. They change every few seconds until you tap or press Enter, which shows the next one."
         tabIndex={0}
       >
         {testimonials.map((testimonial, index) => {
