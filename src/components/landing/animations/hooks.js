@@ -126,23 +126,27 @@ export const useScrollTrack = (sectionRef) => {
 };
 
 // Time each review stays on top while the deck auto-shuffles, counted from
-// the start of the swap (which itself takes about half a second). Still
-// enough to read a one-line quote.
-const SHUFFLE_MS = 2000;
+// the start of the swap (which itself takes about half a second), so about
+// 3.5s to read a quote.
+const SHUFFLE_MS = 4000;
 
 const nextOrder = (order) => [...order.slice(1), order[0]];
 
-// Testimonials: `order` lists card indexes from top to bottom, and `advance`
-// sends the top card to the back. The deck shuffles itself every SHUFFLE_MS
-// while it is on screen, hovered or not. It holds still only while it has
-// keyboard focus (`setKeyboardFocus`), so someone tabbing through can read a
-// card, and never moves on its own with reduced motion. Any shuffle,
-// automatic or a tap, restarts the timer.
+// Testimonials: `order` lists card indexes from top to bottom. The deck
+// shuffles itself every SHUFFLE_MS while it is on screen, and every shuffle
+// restarts the timer. Content that moves on its own needs a way to stop it
+// (WCAG 2.2.2), so it holds still while a mouse is over it (`setHovering`) or
+// it has keyboard focus (`setKeyboardFocus`), and never moves on its own with
+// reduced motion. `step` is the visitor's own shuffle (click, tap, Enter or
+// Space): it sends the top card to the back and turns auto-shuffling off for
+// good, since they have taken control.
 export const useDeckShuffle = (count, deckRef) => {
   const [order, setOrder] = useState(() =>
     Array.from({ length: count }, (_, index) => index),
   );
+  const [hovering, setHovering] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
+  const [userControl, setUserControl] = useState(false);
   const onScreen = useInView(deckRef, { amount: 0.5 });
   const reduceMotion = useReducedMotion();
 
@@ -150,7 +154,13 @@ export const useDeckShuffle = (count, deckRef) => {
     setOrder((current) => nextOrder(current));
   }, []);
 
-  const paused = keyboardFocus || !onScreen || reduceMotion;
+  const step = useCallback(() => {
+    setUserControl(true);
+    advance();
+  }, [advance]);
+
+  const paused =
+    userControl || hovering || keyboardFocus || !onScreen || reduceMotion;
 
   useEffect(() => {
     if (paused) return undefined;
@@ -158,7 +168,7 @@ export const useDeckShuffle = (count, deckRef) => {
     return () => window.clearTimeout(timer);
   }, [advance, order, paused]);
 
-  return { order, advance, setKeyboardFocus, reduceMotion };
+  return { order, step, setHovering, setKeyboardFocus, reduceMotion };
 };
 
 // Counts up from 0 to `value`, slowing towards the end, once the number
