@@ -304,7 +304,7 @@ const ChangePhoneFlow = ({ currentPhone, email, onClose, onDone }) => {
       <button
         type="button"
         onClick={onClose}
-        className={`${buttonVariants.ghost} hidden lg:inline-flex`}
+        className={`${buttonVariants.ghost} max-lg:hidden`}
       >
         Cancel
       </button>
