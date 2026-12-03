@@ -6,10 +6,14 @@ import React, {
   useState,
 } from "react";
 import { menuItems } from "../data/menu";
+import { createOrderCode } from "../lib/orderCode";
+import { saveOrder } from "../lib/orders";
+import { TAKEAWAY_PACK_FEE } from "../lib/pricing";
 import {
   grantWelcomeCoupon,
   makeReferralCode,
   markCouponUsed,
+  normalizeReferralCode,
   readReferralAccount,
   takePendingReferral,
 } from "../lib/referrals";
@@ -20,6 +24,15 @@ const USER_KEY = "esweet-user";
 const ACCOUNT_KEY = "esweet-account";
 const CART_KEY = "esweet-cart";
 const ADDRESSES_KEY = "esweet-addresses";
+const NOTIFICATIONS_KEY = "esweet-notifications";
+
+// TODO (API): the server must respect these choices before sending any
+// WhatsApp or SMS message, including order updates and promotions.
+const DEFAULT_NOTIFICATIONS = {
+  whatsapp: true,
+  sms: true,
+  promotions: false,
+};
 
 const readJson = (key, fallback) => {
   if (typeof window === "undefined") return fallback;
@@ -50,8 +63,21 @@ export const StoreProvider = ({ children }) => {
   const [addresses, setAddresses] = useState(() =>
     readJson(ADDRESSES_KEY, []),
   );
+  // Notification choices belong to the account, not the device, so a
+  // second account signing in here doesn't inherit the first one's
+  // choices. Stored as { accounts: { [email]: choices } }.
+  const [notificationsByAccount, setNotificationsByAccount] = useState(() => {
+    const stored = readJson(NOTIFICATIONS_KEY, null);
+    const accounts = stored?.accounts;
+    return accounts && typeof accounts === "object" && !Array.isArray(accounts)
+      ? accounts
+      : {};
+  });
   // Bumped after a coupon changes so `coupons` re-reads storage.
   const [couponsVersion, setCouponsVersion] = useState(0);
+  // Orders live in lib/orders (the stand-in for the orders API). Bumped
+  // after checkout saves one, so an open Order history requests them again.
+  const [ordersVersion, setOrdersVersion] = useState(0);
 
   useEffect(() => {
     if (user) writeJson(USER_KEY, user);
@@ -67,6 +93,42 @@ export const StoreProvider = ({ children }) => {
   useEffect(() => {
     writeJson(ADDRESSES_KEY, addresses);
   }, [addresses]);
+
+  const accountKey = user?.email?.trim().toLowerCase() || null;
+
+  // Defaults match the design: order updates on both channels, promos off.
+  const notifications = useMemo(() => {
+    const stored = accountKey ? notificationsByAccount[accountKey] : null;
+    if (!stored || typeof stored !== "object") {
+      return { ...DEFAULT_NOTIFICATIONS };
+    }
+    return {
+      whatsapp: stored.whatsapp !== false,
+      sms: stored.sms !== false,
+      promotions: stored.promotions === true,
+    };
+  }, [accountKey, notificationsByAccount]);
+
+  // Returns false when the change is refused: signed out, or it would turn
+  // off the last order-update channel.
+  const updateNotification = (key, value) => {
+    if (!accountKey) return false;
+    if ((key === "whatsapp" || key === "sms") && !value) {
+      const otherKey = key === "whatsapp" ? "sms" : "whatsapp";
+      if (!notifications[otherKey]) {
+        return false;
+      }
+    }
+    // Write before the state update so the choice survives an immediate
+    // navigation or tab close, not just the next effect pass.
+    const next = {
+      ...notificationsByAccount,
+      [accountKey]: { ...notifications, [key]: Boolean(value) },
+    };
+    writeJson(NOTIFICATIONS_KEY, { accounts: next });
+    setNotificationsByAccount(next);
+    return true;
+  };
 
   const addAddress = (newAddr) => {
     const id = `addr-${Date.now()}`;
@@ -133,11 +195,43 @@ export const StoreProvider = ({ children }) => {
     );
   };
 
+  // Called by checkout when an order is placed. saveOrder writes it under
+  // the signed-in account straight away, so a reload right after checkout
+  // can't lose it.
+  const addOrder = (order) => {
+    if (!order || !user) return null;
+    const saved = saveOrder(user, {
+      ...order,
+      id: order.id || createOrderCode(),
+    });
+    setOrdersVersion((value) => value + 1);
+    return saved;
+  };
+
   const addItem = (id) => {
     setCart((current) => ({
       ...current,
       [id]: (current[id] || 0) + 1,
     }));
+  };
+
+  // Reorder: put an old order's items in the bag at that order's quantities.
+  // Quantities are set, not added, so tapping Reorder again (or reordering
+  // while those items are still in the bag) never doubles them. Items
+  // already in the bag at a higher quantity are left as they are.
+  const reorderItems = (items) => {
+    const wanted = {};
+    items.forEach(({ id, qty }) => {
+      if (!id) return;
+      wanted[id] = (wanted[id] || 0) + Math.max(1, Number(qty) || 1);
+    });
+    setCart((current) => {
+      const next = { ...current };
+      Object.entries(wanted).forEach(([id, qty]) => {
+        next[id] = Math.max(next[id] || 0, qty);
+      });
+      return next;
+    });
   };
 
   const removeItem = (id) => {
@@ -152,15 +246,22 @@ export const StoreProvider = ({ children }) => {
 
   const clearCart = () => setCart({});
 
-  const signup = ({ name, email, phone, password }) => {
+  const signup = ({ name, email, phone, password, referralCode }) => {
     const account = { name, email, phone, password };
     writeJson(ACCOUNT_KEY, account);
 
-    // Signed up from a friend's /r/CODE link: their first order gets a
-    // coupon. Your own code doesn't count.
-    const invitedBy = takePendingReferral();
+    // Signed up from an entered referral code or a friend's /r/CODE link:
+    // their first order gets a coupon. Your own code doesn't count.
+    // If a referral code was explicitly passed (even if empty/cleared), respect
+    // that choice and consume any pending invite so it doesn't linger.
+    const pendingCode = takePendingReferral();
+    const invitedBy =
+      referralCode !== undefined
+        ? normalizeReferralCode(referralCode || "")
+        : pendingCode;
     if (invitedBy && invitedBy !== makeReferralCode({ name, email })) {
       grantWelcomeCoupon(email, invitedBy);
+      setCouponsVersion((v) => v + 1);
     }
 
     setUser({ name, email, phone });
@@ -234,8 +335,7 @@ export const StoreProvider = ({ children }) => {
       ),
     [cartEntries],
   );
-  const takeawayPackFee = 400;
-  const packs = packCount * takeawayPackFee;
+  const packs = packCount * TAKEAWAY_PACK_FEE;
   const bagTotal = subtotal + packs;
 
   const value = {
@@ -254,7 +354,12 @@ export const StoreProvider = ({ children }) => {
     updateAddress,
     deleteAddress,
     setDefaultAddress,
+    ordersVersion,
+    addOrder,
+    notifications,
+    updateNotification,
     addItem,
+    reorderItems,
     removeItem,
     clearCart,
     signup,

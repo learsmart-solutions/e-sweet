@@ -8,20 +8,41 @@ import logoutIcon18 from "../../assets/icons/settings/logout-18.svg";
 import chevronRightIcon from "../../assets/icons/settings/chevron-right.svg";
 import chevronRightRedIcon from "../../assets/icons/settings/chevron-right-red.svg";
 
+const backButtonClass =
+  "grid size-10 shrink-0 place-items-center rounded-full border-[1.5px] border-ink bg-cream-light transition-colors hover:bg-cream";
+
+// `backTo` makes Back a link. `onBack` makes it a button instead, for
+// screens that close themselves (e.g. order details); `backRef` and
+// `backLabel` go with it. `titleId` lets a dialog label itself by the title.
 export const PhoneTopBar = ({
   title = "Settings",
   backTo = "/menu",
+  onBack,
+  backRef,
+  backLabel = "Back",
+  titleId,
   onSignOut,
 }) => (
-  <div className="flex h-16 items-center gap-3 px-4">
-    <Link
-      to={backTo}
-      aria-label="Back"
-      className="grid size-10 shrink-0 place-items-center rounded-full border-[1.5px] border-ink bg-cream-light transition-colors hover:bg-cream"
+  <div className="flex h-16 shrink-0 items-center gap-3 px-4">
+    {onBack ? (
+      <button
+        ref={backRef}
+        type="button"
+        onClick={onBack}
+        aria-label={backLabel}
+        className={backButtonClass}
+      >
+        <img src={arrowLeftIcon} alt="" width="20" height="20" />
+      </button>
+    ) : (
+      <Link to={backTo} aria-label={backLabel} className={backButtonClass}>
+        <img src={arrowLeftIcon} alt="" width="20" height="20" />
+      </Link>
+    )}
+    <h1
+      id={titleId}
+      className="min-w-0 flex-1 truncate font-display text-[24px] font-extrabold tracking-[-0.02em] text-ink"
     >
-      <img src={arrowLeftIcon} alt="" width="20" height="20" />
-    </Link>
-    <h1 className="min-w-0 flex-1 truncate font-display text-[24px] font-extrabold tracking-[-0.02em] text-ink">
       {title}
     </h1>
     {onSignOut && <SignOutButton onClick={onSignOut} />}

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { useStore } from "../context/StoreContext";
 import { formatPhone } from "../lib/validation";
 import ActiveOrderCard from "../components/settings/ActiveOrderCard";
@@ -7,6 +7,8 @@ import SettingsSidebar from "../components/settings/SettingsSidebar";
 import SignedOutPrompt from "../components/settings/SignedOutPrompt";
 import SignOutDialog from "../components/settings/SignOutDialog";
 import Referral from "../components/settings/Referral";
+import Notifications from "../components/settings/Notifications";
+import FoodPreferencesPage from "../components/settings/account/FoodPreferencesPage";
 import SavedAddresses, {
   AddressModal,
   DeleteAddressDialog,
@@ -14,6 +16,17 @@ import SavedAddresses, {
 } from "../components/settings/SavedAddresses";
 import Toast from "../components/settings/Toast";
 import useMediaQuery from "../hooks/useMediaQuery";
+import OrderHistory from "../components/settings/orders/OrderHistory";
+import MobileOrderDetail from "../components/settings/orders/MobileOrderDetail";
+import ReportOrderDialog from "../components/settings/orders/ReportOrderDialog";
+import ReorderDialog from "../components/settings/orders/ReorderDialog";
+import useOrderHistory, {
+  ORDERS_PATH,
+} from "../components/settings/orders/useOrderHistory";
+import useOrdersRequest from "../components/settings/orders/useOrdersRequest";
+import { getActiveOrderCard } from "../components/settings/orders/orderUtils";
+import { DESKTOP_QUERY } from "../components/settings/settingsStyles";
+import useAddressesRequest from "../components/settings/useAddressesRequest";
 import {
   BottomSignOutButton,
   LegalInfo,
@@ -41,10 +54,30 @@ const ComingSoon = ({ label }) => (
 const sectionPages = {
   addresses: SavedAddresses,
   referral: Referral,
+  orders: OrderHistory,
+  notifications: Notifications,
+  "food-preferences": FoodPreferencesPage,
 };
 
-// Matches Tailwind's `lg`, where Settings switches to the desktop layout.
-const DESKTOP_QUERY = "(min-width: 1024px)";
+// /settings/orders/ES-1042 is Order history with that order open. Returns
+// the section's own route and the order code (null when there is none).
+// A malformed code (e.g. /settings/orders/%E0%A4%A) can't be decoded; it's
+// treated as no order selected instead of crashing the page.
+const parseRoute = (route) => {
+  if (route.startsWith(`${ORDERS_PATH}/`)) {
+    let code = null;
+    try {
+      code = decodeURIComponent(route.slice(ORDERS_PATH.length + 1)) || null;
+    } catch {
+      code = null;
+    }
+    return { sectionRoute: ORDERS_PATH, orderCode: code };
+  }
+  return { sectionRoute: route, orderCode: null };
+};
+
+const OFFLINE_SAVE_MESSAGE =
+  "You're offline, so that wasn't saved. Try again when you're back online.";
 
 // Settings renders a phone tree and a desktop tree and hides one with CSS.
 // Only the visible copy mounts a section page, so a page never runs twice
@@ -67,6 +100,10 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     updateAddress,
     deleteAddress,
     setDefaultAddress,
+    ordersVersion,
+    reorderItems,
+    notifications,
+    updateNotification,
   } = useStore();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [justSignedOut, setJustSignedOut] = useState(false);
@@ -78,11 +115,18 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [toast, setToast] = useState(null);
 
-  const section = settingsItems.find((item) => item.to === route);
+  const { sectionRoute, orderCode } = parseRoute(route);
+  const section = settingsItems.find((item) => item.to === sectionRoute);
   const isHome = !section;
+  const isOrders = sectionRoute === ORDERS_PATH;
   const isAddresses = route === `${SETTINGS_PATH}/addresses`;
   const title = section?.label ?? "Settings";
   const phone = user ? formatPhone(user.phone) : "";
+  const addressesRequest = useAddressesRequest(
+    user?.email,
+    Boolean(user) && isAddresses,
+  );
+  const { online } = addressesRequest;
 
   // Stable so the dialog's focus and key handlers are not re-attached on
   // every render.
@@ -90,10 +134,24 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   const closeConfirm = useCallback(() => setConfirmOpen(false), []);
 
   const showToast = useCallback(
-    (message) => setToast({ message, id: Date.now() }),
+    (message, tone = "info") => setToast({ message, tone, id: Date.now() }),
     [],
   );
   const clearToast = useCallback(() => setToast(null), []);
+
+  // One orders request feeds both Order history and the active-order card
+  // on Settings home, so both render what the request returned.
+  const ordersRequest = useOrdersRequest(user, {
+    enabled: Boolean(user) && (isHome || isOrders),
+    version: ordersVersion,
+  });
+  const orders = ordersRequest.orders;
+  const orderHistory = useOrderHistory({
+    orders,
+    orderCode,
+    reorderItems,
+    showToast,
+  });
 
   const openAddAddress = useCallback(
     () => setAddressModal({ open: true, mode: "add", address: null }),
@@ -113,8 +171,15 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   );
   const cancelDeleteAddress = useCallback(() => setDeleteTarget(null), []);
 
+  // Nothing can reach the server while offline: the handlers below say so
+  // and leave the form or dialog open (nothing typed is lost) instead of
+  // looking saved.
   const saveAddress = useCallback(
     (data) => {
+      if (!online) {
+        showToast(OFFLINE_SAVE_MESSAGE);
+        return;
+      }
       if (addressModal.mode === "edit" && addressModal.address?.id) {
         updateAddress(addressModal.address.id, data);
       } else {
@@ -123,25 +188,40 @@ const Settings = ({ route = SETTINGS_PATH }) => {
       closeAddressModal();
       showToast("Address saved");
     },
-    [addressModal, addAddress, updateAddress, closeAddressModal, showToast],
+    [
+      online,
+      addressModal,
+      addAddress,
+      updateAddress,
+      closeAddressModal,
+      showToast,
+    ],
   );
 
   const confirmDeleteAddress = useCallback(
     (id) => {
+      if (!online) {
+        showToast(OFFLINE_SAVE_MESSAGE);
+        return;
+      }
       deleteAddress(id);
       setDeleteTarget(null);
       setAddressModal((prev) => ({ ...prev, open: false }));
       showToast("Address deleted");
     },
-    [deleteAddress, showToast],
+    [online, deleteAddress, showToast],
   );
 
   const makeDefaultAddress = useCallback(
     (id) => {
+      if (!online) {
+        showToast(OFFLINE_SAVE_MESSAGE);
+        return;
+      }
       setDefaultAddress(id);
       showToast("Default address updated");
     },
-    [setDefaultAddress, showToast],
+    [online, setDefaultAddress, showToast],
   );
 
   // Signing out leaves the visitor on this page, which then shows the
@@ -152,9 +232,22 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     logout();
   };
 
-  // TODO: orders are not stored yet. Pass the in-progress order here once
-  // they are, and the red card will show.
-  const activeOrder = null;
+  const activeOrderCard = getActiveOrderCard(orderHistory.activeOrder);
+
+  const historyProps = {
+    orders,
+    loading: ordersRequest.loading,
+    offline: ordersRequest.offline,
+    stale: ordersRequest.stale,
+    onRetry: ordersRequest.retry,
+    activeOrder: orderHistory.activeOrder,
+    pastOrders: orderHistory.pastOrders,
+    selectedOrder: orderHistory.selectedOrder,
+    detailProps: orderHistory.detailProps,
+    onSelect: orderHistory.handleSelect,
+    onTrack: orderHistory.handleTrack,
+    onReorder: orderHistory.handleReorder,
+  };
 
   // Props for section pages that need state owned here. Saved addresses
   // keep their form, delete dialog and toast in this component, rendered
@@ -162,12 +255,47 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   const pageProps = {
     addresses: {
       addresses,
+      loading: addressesRequest.loading,
+      offline: addressesRequest.offline,
+      stale: addressesRequest.stale,
+      onRetry: addressesRequest.retry,
       onAdd: openAddAddress,
       onEdit: openEditAddress,
       onDelete: requestDeleteAddress,
       onSetDefault: makeDefaultAddress,
     },
+    orders: historyProps,
+    notifications: {
+      user,
+      notifications,
+      onUpdateNotification: updateNotification,
+      showToast,
+    },
+    "food-preferences": { user, showToast },
   };
+
+  const displayGroups = useMemo(() => {
+    if (!notifications) return settingsGroups;
+    const updateLabel =
+      notifications.whatsapp && notifications.sms
+        ? "Order updates on"
+        : notifications.whatsapp
+          ? "WhatsApp on"
+          : notifications.sms
+            ? "SMS on"
+            : "Order updates off";
+    const promoLabel = notifications.promotions ? "promos on" : "promos off";
+    const notifDesc = `${updateLabel} · ${promoLabel}`;
+
+    return settingsGroups.map((group) => ({
+      ...group,
+      items: group.items.map((item) =>
+        item.key === "notifications"
+          ? { ...item, description: notifDesc }
+          : item,
+      ),
+    }));
+  }, [notifications]);
 
   const homeTop = user && (
     <>
@@ -176,10 +304,10 @@ const Settings = ({ route = SETTINGS_PATH }) => {
         phone={phone}
         editTo={`${SETTINGS_PATH}/profile`}
       />
-      {activeOrder && (
+      {activeOrderCard && (
         <ActiveOrderCard
-          order={activeOrder}
-          trackTo={`${SETTINGS_PATH}/orders`}
+          order={activeOrderCard}
+          onTrack={orderHistory.handleTrack}
         />
       )}
     </>
@@ -202,7 +330,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
           ) : isHome ? (
             <>
               {homeTop}
-              {settingsGroups.map((group) => (
+              {displayGroups.map((group) => (
                 <SettingsGroup key={group.title} {...group} />
               ))}
               <LegalInfo />
@@ -237,7 +365,9 @@ const Settings = ({ route = SETTINGS_PATH }) => {
                 <h1 className="min-w-0 flex-1 font-display text-[36px] font-extrabold tracking-[-0.03em] text-ink">
                   {title}
                 </h1>
-                {isAddresses && addresses.length > 0 && (
+                {isAddresses &&
+                  addressesRequest.loaded &&
+                  addresses.length > 0 && (
                   <button
                     type="button"
                     onClick={openAddAddress}
@@ -279,6 +409,26 @@ const Settings = ({ route = SETTINGS_PATH }) => {
         onConfirm={confirmDeleteAddress}
       />
       <Toast toast={toast} onDone={clearToast} />
+
+      <MobileOrderDetail
+        open={orderHistory.mobileDetailOpen}
+        order={orderHistory.selectedOrder}
+        onClose={orderHistory.closeMobileDetail}
+        detailProps={orderHistory.detailProps}
+      />
+      <ReportOrderDialog
+        open={Boolean(orderHistory.reportOrder)}
+        order={orderHistory.reportOrder}
+        onClose={orderHistory.closeReport}
+        onSent={orderHistory.handleReportSent}
+      />
+      <ReorderDialog
+        open={Boolean(orderHistory.reorderOrder)}
+        order={orderHistory.reorderOrder}
+        onClose={orderHistory.closeReorder}
+        onGoToBag={orderHistory.handleGoToBag}
+        onBrowseMenu={orderHistory.handleBrowseMenu}
+      />
 
       <SignOutDialog
         open={confirmOpen && Boolean(user)}

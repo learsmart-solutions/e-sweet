@@ -1,5 +1,9 @@
 export const getInitial = (name = "") => name.trim()[0]?.toUpperCase() || "E";
 
+// Matches Tailwind's `lg`, where Settings switches to the desktop layout.
+// Use this rather than writing the media query out again.
+export const DESKTOP_QUERY = "(min-width: 1024px)";
+
 // Shared pill-button styles from the Figma "Button" component.
 // Red = primary, Ink = secondary, Ghost = outline on light backgrounds.
 const buttonBase =

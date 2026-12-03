@@ -1,5 +1,4 @@
 import React from "react";
-import { Link } from "../../lib/router";
 import { buttonVariants } from "./settingsStyles";
 import truckIcon from "../../assets/icons/settings/truck.svg";
 
@@ -7,14 +6,16 @@ import truckIcon from "../../assets/icons/settings/truck.svg";
 //
 // order = {
 //   code: "ES-1042",
-//   headline: "On the way · arrives ~12:40",
-//   step: 2,        // stages completed so far
-//   totalSteps: 3,  // bars in the progress strip
+//   headline: "On the way to you",
+//   step: 3,        // current stage, 1-based
+//   totalSteps: 4,  // one bar per stage
 // }
 //
-// Orders are not stored yet, so Settings does not render this card for now.
-// The stage names are still open in Figma (open question 3).
-const ActiveOrderCard = ({ order, trackTo }) => {
+// Settings renders this card for the newest order still in its active
+// window (lib/orders isOrderActive). One bar per stage: Received → Cooking
+// → On the way → Delivered. "Track order" messages e'sweet on WhatsApp,
+// the same as on Order history.
+const ActiveOrderCard = ({ order, onTrack }) => {
   const totalSteps = order.totalSteps ?? 3;
 
   return (
@@ -58,9 +59,9 @@ const ActiveOrderCard = ({ order, trackTo }) => {
         ))}
       </div>
 
-      <Link to={trackTo} className={buttonVariants.ink}>
+      <button type="button" onClick={onTrack} className={buttonVariants.ink}>
         Track order →
-      </Link>
+      </button>
     </section>
   );
 };

@@ -4,13 +4,16 @@ import { Link, navigate } from "../../lib/router";
 import { formatNaira, useStore } from "../../context/StoreContext";
 import WhatsAppIcon from "../WhatsAppIcon";
 import { WHATSAPP_CONTACT_LABEL, whatsappLink } from "../../lib/whatsapp";
+import { createOrderCode } from "../../lib/orderCode";
 import { DELIVERY_FEE } from "../../lib/delivery";
+import { TAKEAWAY_PACK_FEE } from "../../lib/pricing";
 import SchedulePicker from "./SchedulePicker";
 import {
   couponLabel,
   isCouponReady,
   minOrderText,
 } from "../../lib/referrals";
+import { buildKitchenNote, readFoodPreferences } from "../../lib/foodPreferences";
 
 const ArrowLeft = () => (
   <svg viewBox="0 0 24 24" className="h-[19px] w-[19px]" aria-hidden="true">
@@ -137,6 +140,7 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
     addItem,
     removeItem,
     clearCart,
+    addOrder,
     coupons,
     redeemCoupon,
   } = useStore();
@@ -146,7 +150,11 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState(user?.phone || "");
-  const [note, setNote] = useState("");
+  // Signed-in customers start with their saved Food preferences (kitchen
+  // note and allergies); they can still edit the note for this order.
+  const [note, setNote] = useState(() =>
+    user ? buildKitchenNote(readFoodPreferences(user.email)) : "",
+  );
   const [errors, setErrors] = useState({});
   const [placed, setPlaced] = useState(false);
   const [placedTotal, setPlacedTotal] = useState(0);
@@ -235,9 +243,8 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
     return Object.keys(nextErrors).length === 0;
   };
 
-  // The applied coupon and total come in from the click handler. Closing
-  // over them instead makes the React purity lint treat this handler as
-  // render code and flag its Date.now/Math.random calls.
+  // The applied coupon and total come in from the click handler so this
+  // handler never reads stale render-time coupon state.
   const placeOrder = (coupon, orderTotalDue) => {
     if (!cartCount) return;
     if (!user) {
@@ -245,13 +252,14 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
       return;
     }
     if (!validateCheckout()) return;
+    let slotDate = null;
     if (when === "schedule") {
       if (!scheduledAt) {
         setScheduleOpen(true);
         return;
       }
       const [hour, minute] = scheduledAt.time.split(":").map(Number);
-      const slotDate = new Date(scheduledAt.date);
+      slotDate = new Date(scheduledAt.date);
       slotDate.setHours(hour, minute, 0, 0);
       const cutoff = new Date(Date.now() + 30 * 60 * 1000);
       if (slotDate < cutoff) {
@@ -269,8 +277,50 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
             minute: "2-digit",
           }),
     );
-    const code = `ES-${Math.floor(1000 + Math.random() * 9000)}`;
+    const code = createOrderCode();
     if (coupon) redeemCoupon(coupon.id, code);
+
+    // Save the order for Settings → Order history before the cart is
+    // cleared. Fields match what components/settings/orders reads; the
+    // stage ("received") is set by saveOrder in lib/orders.
+    const placedAt = new Date();
+    const pad = (value) => String(value).padStart(2, "0");
+    addOrder({
+      id: code,
+      date: `${placedAt.getFullYear()}-${pad(placedAt.getMonth() + 1)}-${pad(
+        placedAt.getDate(),
+      )}`,
+      time: placedAt.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+      placedAt: placedAt.toISOString(),
+      // The slot as a time, so the order counts as active around it, and
+      // the customer's wording of it for display.
+      scheduledAt: slotDate ? slotDate.toISOString() : null,
+      scheduledFor: slotDate && scheduledAt ? scheduledAt.sentence : "",
+      type: fulfilment === "delivery" ? "Delivery" : "Pickup",
+      items: cartEntries.map((item) => ({
+        menuItemId: item.id,
+        name: item.name,
+        qty: item.quantity,
+        unitPrice: Number(item.price || 0),
+      })),
+      packCount,
+      // The fee at the time of the order, so old receipts stay right if
+      // the pack price changes.
+      packUnitFee: TAKEAWAY_PACK_FEE,
+      packFee: packs,
+      deliveryFee: fulfilment === "delivery" ? DELIVERY_FEE : 0,
+      discount: coupon ? Math.min(coupon.amount, subtotal + packs) : 0,
+      couponId: coupon?.id ?? null,
+      total: Number(orderTotalDue || 0),
+      address: fulfilment === "delivery" ? address.trim() : "Pickup",
+      phone: phone.trim(),
+      payment: "Pay online",
+      kitchenNote: note.trim(),
+    });
+
     setCouponChoice("auto");
     setOrderCode(code);
     setPlacedTotal(orderTotalDue);
