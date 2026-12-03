@@ -160,7 +160,7 @@ const FoodPreferencesPage = ({ user, showToast }) => {
           <button
             type="button"
             onClick={handleCancel}
-            className={`${buttonVariants.ghost} hidden lg:inline-flex`}
+            className={`${buttonVariants.ghost} max-lg:hidden`}
           >
             Cancel
           </button>
