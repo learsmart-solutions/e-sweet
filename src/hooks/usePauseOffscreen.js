@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 
 // Pauses every CSS animation inside `ref` while it is off-screen by toggling a
-// data attribute (see `[data-offscreen]` in index.css). Writing the attribute
+// data attribute (see `[data-offscreen]` in
+// components/landing/animations/landing-animations.css). Writing the attribute
 // directly keeps scroll free of React re-renders.
 export const usePauseOffscreen = (ref, rootMargin = "200px 0px") => {
   useEffect(() => {

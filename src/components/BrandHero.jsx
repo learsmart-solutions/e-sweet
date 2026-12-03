@@ -1,24 +1,16 @@
 import React from "react";
-import { motion, useTransform } from "framer-motion";
+import { motion } from "framer-motion";
 import { navigate } from "../lib/router";
 import useMediaQuery from "../hooks/useMediaQuery";
 import orbitImg from "../assets/orbit.webp";
 import mobileOrbitImg from "../assets/mobile-orbit.webp";
+import { useBrandReveal } from "./landing/animations/hooks";
 
 const BrandHero = ({ reveal, orbitOpacity }) => {
   // Matches Tailwind's `md` breakpoint. Rendering only one orbit means each
   // device downloads one image instead of fetching both and hiding one in CSS.
   const isDesktop = useMediaQuery("(min-width: 768px)");
-  const y = useTransform(reveal, [0, 1], [42, 0]);
-  const scale = useTransform(reveal, [0, 1], [0.97, 1]);
-  const pointerEvents = useTransform(reveal, (value) =>
-    value > 0.15 ? "auto" : "none",
-  );
-  // Fully transparent for most of the hero; hidden, the spinning orbit layer
-  // costs nothing until the reveal begins.
-  const visibility = useTransform(reveal, (value) =>
-    value > 0.001 ? "visible" : "hidden",
-  );
+  const { y, scale, pointerEvents, visibility } = useBrandReveal(reveal);
 
   return (
     <motion.div
