@@ -11,7 +11,9 @@ const onlyDigits = (text = "") => text.replace(/\D/g, "");
  *   between boxes, and pasting a whole code fills every box.
  * - The first box has `autoComplete="one-time-code"` so phones can offer the
  *   code from the incoming SMS.
- * - The parent can call `ref.current.focus()` to focus the first empty box.
+ * - The parent can call `ref.current.focus()` to focus the first empty box,
+ *   or `ref.current.focus(0)` right after clearing the value (this render's
+ *   `value` is still the old one).
  */
 const CodeInput = React.forwardRef(
   ({ value, onChange, invalid = false, disabled = false }, ref) => {
@@ -21,7 +23,7 @@ const CodeInput = React.forwardRef(
       boxes.current[Math.max(0, Math.min(CODE_LENGTH - 1, index))]?.focus();
 
     useImperativeHandle(ref, () => ({
-      focus: () => focusBox(value.length),
+      focus: (index = value.length) => focusBox(index),
     }));
 
     const handleChange = (index, text) => {

@@ -110,7 +110,7 @@ const useCodeCheck = (target) => {
 };
 
 // The code boxes, the error and "Resend code" for one code check.
-const CodeEntry = ({ check, codeRef, onResend }) => (
+const CodeEntry = ({ check, codeRef, resendRef, onResend }) => (
   <>
     <CodeInput
       ref={codeRef}
@@ -143,6 +143,7 @@ const CodeEntry = ({ check, codeRef, onResend }) => (
         <>
           Didn&apos;t get it?{" "}
           <button
+            ref={resendRef}
             type="button"
             onClick={onResend}
             disabled={check.busy}
@@ -190,6 +191,7 @@ const ChangePhoneFlow = ({ currentPhone, email, onClose, onDone }) => {
   const errorId = useId();
   const inputRef = useRef(null);
   const codeRef = useRef(null);
+  const resendRef = useRef(null);
   const primaryRef = useRef(null);
 
   // confirm-start → confirm-code ─┐
@@ -231,8 +233,10 @@ const ChangePhoneFlow = ({ currentPhone, email, onClose, onDone }) => {
     else setStageError(SEND_FAILED);
   };
 
+  // send() and clear() empty the boxes, so focus the first one: this
+  // render's value still holds the old code.
   const resend = async (check) => {
-    if (await check.send()) codeRef.current?.focus();
+    if (await check.send()) codeRef.current?.focus(0);
     else check.setError(SEND_FAILED);
   };
 
@@ -240,7 +244,7 @@ const ChangePhoneFlow = ({ currentPhone, email, onClose, onDone }) => {
   const handleCode = async (check, onVerified) => {
     if (check.wrongCode && !check.locked) {
       check.clear();
-      codeRef.current?.focus();
+      codeRef.current?.focus(0);
       return;
     }
     if (await check.verify()) onVerified();
@@ -298,6 +302,13 @@ const ChangePhoneFlow = ({ currentPhone, email, onClose, onDone }) => {
   else primaryLabel = stage === "new-code" ? "Verify and save" : "Confirm →";
 
   const codeStage = stage === "confirm-code" || stage === "new-code";
+  const codeLocked = codeStage && check.locked;
+
+  // Too many wrong codes disables the boxes and the button, so move focus
+  // to "Resend code", the one thing left to do.
+  useEffect(() => {
+    if (codeLocked) resendRef.current?.focus();
+  }, [codeLocked]);
 
   const footer = (
     <div className="flex gap-3">
@@ -312,8 +323,12 @@ const ChangePhoneFlow = ({ currentPhone, email, onClose, onDone }) => {
         ref={primaryRef}
         type="submit"
         form={formId}
-        disabled={working || (codeStage && check.locked)}
-        className={`${buttonVariants.red} w-full disabled:opacity-60 lg:ml-auto lg:w-auto`}
+        // While sending or checking, aria-disabled rather than disabled:
+        // a disabled button loses focus, which would drop it to the page.
+        // handleSubmit ignores clicks while busy.
+        aria-disabled={working || undefined}
+        disabled={codeLocked}
+        className={`${buttonVariants.red} w-full disabled:opacity-60 aria-disabled:opacity-60 lg:ml-auto lg:w-auto`}
       >
         {primaryLabel}
       </button>
@@ -368,7 +383,12 @@ const ChangePhoneFlow = ({ currentPhone, email, onClose, onDone }) => {
             <StepHeading step={1} title="Enter the code">
               Sent by SMS to {formatPhone(currentPhone)}.
             </StepHeading>
-            <CodeEntry check={current} codeRef={codeRef} onResend={() => resend(current)} />
+            <CodeEntry
+              check={current}
+              codeRef={codeRef}
+              resendRef={resendRef}
+              onResend={() => resend(current)}
+            />
             {noAccessLink}
           </>
         )}
@@ -452,7 +472,12 @@ const ChangePhoneFlow = ({ currentPhone, email, onClose, onDone }) => {
                 Change
               </button>
             </StepHeading>
-            <CodeEntry check={next} codeRef={codeRef} onResend={() => resend(next)} />
+            <CodeEntry
+              check={next}
+              codeRef={codeRef}
+              resendRef={resendRef}
+              onResend={() => resend(next)}
+            />
           </>
         )}
       </form>
