@@ -106,3 +106,10 @@ export const saveOrder = (user, order) => {
   writeAll([saved, ...readAll().filter((existing) => existing.id !== saved.id)]);
   return saved;
 };
+
+// Stand-in for the server deleting an account's orders (delete account).
+export const clearOrders = (email) => {
+  const account = normalizeEmail(email);
+  if (!account) return;
+  writeAll(readAll().filter((order) => order?.userEmail !== account));
+};
