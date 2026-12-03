@@ -2,38 +2,16 @@ import React, { useId, useRef } from "react";
 import SettingsOverlay from "../../kit/SettingsOverlay";
 import { buttonVariants } from "../../settingsStyles";
 import { CloseIcon, TrashIcon } from "../../kit/icons";
-import { formatNaira } from "../../../../context/StoreContext";
-
-/**
- * What the person would lose, as lines for the "You will lose" box.
- *
- * Orders, saved addresses and referral credit are not stored yet (those
- * Settings pages are still to be built), so today only the generic line
- * shows. Pass the real counts in `data` once they exist:
- *   { orders: 12, referralCredit: 1000, addresses: 3 }
- */
-const getLossLines = ({ orders = 0, referralCredit = 0, addresses = 0 } = {}) => {
-  const lines = [];
-  if (orders > 0) {
-    lines.push(`All ${orders} past ${orders === 1 ? "order" : "orders"} and receipts`);
-  }
-  if (referralCredit > 0) lines.push(`${formatNaira(referralCredit)} referral credit`);
-  if (addresses > 0) {
-    lines.push(`Your ${addresses} saved ${addresses === 1 ? "address" : "addresses"}`);
-  }
-  if (lines.length === 0) lines.push("Your profile and food preferences");
-  return lines;
-};
+import { DELETED_WITH_ACCOUNT } from "./deletedWithAccount";
 
 /**
  * "Delete your account?" confirm. Bottom sheet on phones, centred dialog on
  * desktop. Focus starts on "Keep my account" so a stray Enter is safe.
  */
-const DeleteAccountDialog = ({ accountData, onKeep, onDelete }) => {
+const DeleteAccountDialog = ({ onKeep, onDelete }) => {
   const titleId = useId();
   const noteId = useId();
   const keepRef = useRef(null);
-  const lines = getLossLines(accountData);
 
   return (
     <SettingsOverlay
@@ -79,7 +57,7 @@ const DeleteAccountDialog = ({ accountData, onKeep, onDelete }) => {
         <div className="w-full rounded-[14px] bg-cream p-3.5 text-left">
           <p className="mb-2 text-[13px] font-bold text-ink">You will lose:</p>
           <ul className="flex flex-col gap-1.5">
-            {lines.map((line) => (
+            {DELETED_WITH_ACCOUNT.map((line) => (
               <li key={line} className="flex items-center gap-2 text-[13px] text-ink">
                 <CloseIcon size={13} className="text-tomato" />
                 {line}

@@ -7,9 +7,11 @@ import React, {
 } from "react";
 import { menuItems } from "../data/menu";
 import { createOrderCode } from "../lib/orderCode";
-import { saveOrder } from "../lib/orders";
+import { clearOrders, saveOrder } from "../lib/orders";
+import { clearFoodPreferences } from "../lib/foodPreferences";
 import { TAKEAWAY_PACK_FEE } from "../lib/pricing";
 import {
+  clearReferralAccount,
   grantWelcomeCoupon,
   makeReferralCode,
   markCouponUsed,
@@ -17,7 +19,11 @@ import {
   readReferralAccount,
   takePendingReferral,
 } from "../lib/referrals";
-import { ACCOUNT_FIELDS, FOOD_PREFERENCES_KEY, removeKey } from "../lib/accountStorage";
+
+// Profile fields saved on the account record, so they survive signing out
+// and back in. Email isn't one: coupons and orders are keyed by it, so it
+// can only be changed through support.
+const PROFILE_FIELDS = ["name", "phone", "photo"];
 
 const StoreContext = createContext(null);
 
@@ -288,12 +294,13 @@ export const StoreProvider = ({ children }) => {
   };
 
   // Updates the signed-in user and the saved account together. Without the
-  // second half, the old name/email/phone would come back on the next login.
-  // `patch` may hold any of: name, email, phone, photo (a data URL, or null
-  // to go back to the initial).
+  // second half, the old name/phone would come back on the next login.
+  // `patch` may hold any of PROFILE_FIELDS: name, phone, photo (a data URL,
+  // or null to go back to the initial). Anything else, such as the password,
+  // is ignored.
   const updateProfile = (patch) => {
     const changes = Object.fromEntries(
-      Object.entries(patch).filter(([field]) => ACCOUNT_FIELDS.includes(field)),
+      Object.entries(patch).filter(([field]) => PROFILE_FIELDS.includes(field)),
     );
     setUser((current) => (current ? { ...current, ...changes } : current));
 
@@ -301,11 +308,34 @@ export const StoreProvider = ({ children }) => {
     if (account) writeJson(ACCOUNT_KEY, { ...account, ...changes });
   };
 
-  // Removes the account and what is saved against it. The bag is kept, the
-  // same as signing out, so a half-finished order is not lost.
+  // Removes the account and everything saved against it, matching what the
+  // delete dialog lists: orders, saved addresses, referral credit and
+  // coupons, food preferences, notification choices and the profile. The
+  // bag is kept, the same as signing out, so a half-finished order isn't
+  // lost.
+  // TODO (API): DELETE /me does all of this on the server.
   const deleteAccount = () => {
-    removeKey(ACCOUNT_KEY);
-    removeKey(FOOD_PREFERENCES_KEY);
+    const email = user?.email;
+    if (email) {
+      clearOrders(email);
+      clearReferralAccount(email);
+      clearFoodPreferences(email);
+      const { [accountKey]: _removed, ...otherAccounts } = notificationsByAccount;
+      writeJson(NOTIFICATIONS_KEY, { accounts: otherAccounts });
+      setNotificationsByAccount(otherAccounts);
+    }
+    // Addresses aren't per account yet: the prototype has one account per
+    // device, so they all belong to this one. The effect writes the empty list.
+    setAddresses([]);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem(ACCOUNT_KEY);
+      } catch {
+        // Nothing to clean up if storage is unavailable.
+      }
+    }
+    setCouponsVersion((value) => value + 1);
+    setOrdersVersion((value) => value + 1);
     setUser(null);
   };
 

@@ -6,6 +6,7 @@ import SettingsDesktopNav from "../components/settings/SettingsDesktopNav";
 import SettingsSidebar from "../components/settings/SettingsSidebar";
 import SignedOutPrompt from "../components/settings/SignedOutPrompt";
 import SignOutDialog from "../components/settings/SignOutDialog";
+import ProfilePage from "../components/settings/account/ProfilePage";
 import Referral from "../components/settings/Referral";
 import Notifications from "../components/settings/Notifications";
 import FoodPreferencesPage from "../components/settings/account/FoodPreferencesPage";
@@ -40,7 +41,6 @@ import {
   settingsGroups,
   settingsItems,
 } from "../components/settings/sections";
-import SectionContent from "../components/settings/SectionContent";
 
 // Section pages (Profile, Saved addresses, …) are being built separately.
 // Until one lands, its route shows this panel inside the Settings shell.
@@ -52,6 +52,7 @@ const ComingSoon = ({ label }) => (
 
 // Section pages that are built, by section key.
 const sectionPages = {
+  profile: ProfilePage,
   addresses: SavedAddresses,
   referral: Referral,
   orders: OrderHistory,
@@ -86,7 +87,7 @@ const OFFLINE_SAVE_MESSAGE =
 const SectionBody = ({ section, layout, pageProps = {} }) => {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const Page = sectionPages[section.key];
-  if (!Page) return <SectionContent section={section} fallback={<ComingSoon label={section.label} />} />;
+  if (!Page) return <ComingSoon label={section.label} />;
   if (isDesktop !== (layout === "desktop")) return null;
   return <Page layout={layout} {...pageProps[section.key]} />;
 };
@@ -253,6 +254,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   // keep their form, delete dialog and toast in this component, rendered
   // once outside both layouts.
   const pageProps = {
+    profile: { showToast },
     addresses: {
       addresses,
       loading: addressesRequest.loading,

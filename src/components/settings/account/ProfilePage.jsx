@@ -3,31 +3,27 @@ import { useStore } from "../../../context/StoreContext";
 import { formatPhone, getNameError } from "../../../lib/validation";
 import { PHOTO_ERRORS } from "../../../lib/photo";
 import Avatar from "../kit/Avatar";
-import Toast from "../kit/Toast";
-import useToast from "../kit/useToast";
 import { buttonVariants } from "../settingsStyles";
-import { FieldLabel, HelperText, SectionCard, TextInput } from "../kit/SettingsForm";
+import {
+  ActionBar,
+  FieldLabel,
+  HelperText,
+  SectionCard,
+  TextInput,
+} from "../kit/SettingsForm";
 import { CameraIcon, LockIcon, TrashIcon } from "../kit/icons";
 import FormError from "../../FormError";
-import ChangeContactFlow from "./profile/ChangeContactFlow";
+import ChangePhoneFlow from "./profile/ChangePhoneFlow";
 import DeleteAccountDialog from "./profile/DeleteAccountDialog";
+import { DELETED_SUMMARY } from "./profile/deletedWithAccount";
 import PhotoPicker from "./profile/PhotoPicker";
 
-export const sectionKey = "profile";
-
-// A read-only row (phone, email) with a lock icon and a red change button.
-// `shortLabel` is the phone wording and `longLabel` the desktop wording
-// ("Change" vs "Change number"), as drawn in Figma. `accessibleLabel` is the
-// full name a screen reader hears for the button.
-const LockedField = ({
-  label,
-  value,
-  shortLabel,
-  longLabel,
-  accessibleLabel,
-  onChange,
-  helper,
-}) => {
+// A read-only row (phone, email) with a lock icon and, when it can be
+// changed, a red button. `shortLabel` is the phone wording and `longLabel`
+// the desktop wording ("Change" vs "Change number"), as drawn in Figma. The
+// button's accessible name is `longLabel`, which contains both, so voice
+// control works with either visible text.
+const LockedField = ({ label, value, shortLabel, longLabel, onChange, helper }) => {
   const labelId = useId();
   const helperId = useId();
   return (
@@ -38,15 +34,17 @@ const LockedField = ({
       <div className="flex items-center gap-2.5 rounded-[14px] bg-sand/70 px-3.5 py-3">
         <LockIcon size={16} className="text-muted" />
         <span className="min-w-0 flex-1 truncate text-[15px] text-muted">{value}</span>
-        <button
-          type="button"
-          onClick={onChange}
-          aria-label={accessibleLabel}
-          className="shrink-0 text-[13px] font-bold text-tomato hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato"
-        >
-          <span className="lg:hidden">{shortLabel}</span>
-          <span className="hidden lg:inline">{longLabel}</span>
-        </button>
+        {onChange && (
+          <button
+            type="button"
+            onClick={onChange}
+            aria-label={longLabel}
+            className="shrink-0 text-[13px] font-bold text-tomato hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato"
+          >
+            <span className="lg:hidden">{shortLabel}</span>
+            <span className="hidden lg:inline">{longLabel}</span>
+          </button>
+        )}
       </div>
       <HelperText id={helperId}>{helper}</HelperText>
     </div>
@@ -56,26 +54,28 @@ const LockedField = ({
 /**
  * Settings > Profile (/settings/profile).
  *
- * Name is edited in place and saved with "Save changes". Phone and email are
- * read-only here; "Change" starts a two-step code flow (ChangeContactFlow)
- * that saves on its own. The photo and "Delete account" also act on their
- * own, through a picker and a confirm.
+ * Name is edited in place and saved with "Save changes". The phone number
+ * is read-only here; "Change" starts ChangePhoneFlow, which confirms the
+ * current number (or the account email) first and saves on its own. The
+ * email can't be changed here (orders and coupons are keyed by it), so it
+ * points to support. The photo and "Delete account" act on their own,
+ * through a picker and a confirm.
  *
- * pages/Settings.jsx mounts this component twice (phone layout and desktop
- * layout; CSS shows one). Anything that must be unique, such as ids, comes
- * from useId, and overlays only open in the tree that was used.
+ * Registered in Settings.jsx `sectionPages`, which mounts it once, for the
+ * visible `layout`. `showToast` is Settings' shared toast.
  */
-const ProfilePage = () => {
+const ProfilePage = ({ layout, showToast }) => {
   const { user, updateProfile, deleteAccount } = useStore();
+  const isPhone = layout === "phone";
   const nameId = useId();
   const nameErrorId = useId();
-  const { toast, showToast } = useToast();
+  const nameHelpId = useId();
 
   const [name, setName] = useState(user.name);
   const [nameError, setNameError] = useState("");
   const [photoOpen, setPhotoOpen] = useState(false);
   const [photoFailed, setPhotoFailed] = useState(false);
-  const [changeKind, setChangeKind] = useState(null); // "phone" | "email" | null
+  const [phoneOpen, setPhoneOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   // Save is only available once the name has actually changed.
@@ -89,7 +89,7 @@ const ProfilePage = () => {
     if (problem) return;
     updateProfile({ name: name.trim() });
     setName(name.trim());
-    showToast("Name updated");
+    showToast("Name updated", "success");
   };
 
   const handleCancel = () => {
@@ -107,25 +107,35 @@ const ProfilePage = () => {
     updateProfile({ photo: dataUrl });
     setPhotoOpen(false);
     setPhotoFailed(false);
-    showToast("Photo updated");
+    showToast("Photo updated", "success");
   };
 
   const removePhoto = () => {
     updateProfile({ photo: null });
     setPhotoOpen(false);
     setPhotoFailed(false);
-    showToast("Photo removed");
+    showToast("Photo removed", "success");
   };
 
-  const finishChange = (value) => {
-    updateProfile({ [changeKind]: value });
-    showToast(changeKind === "phone" ? "Phone number updated" : "Email updated");
-    setChangeKind(null);
+  const finishPhoneChange = (phone) => {
+    updateProfile({ phone });
+    setPhoneOpen(false);
+    showToast("Phone number updated", "success");
   };
+
+  const saveButton = (
+    <button
+      type="submit"
+      disabled={!dirty}
+      className={`${buttonVariants.red} w-full disabled:opacity-50 disabled:shadow-none lg:w-auto`}
+    >
+      Save changes
+    </button>
+  );
 
   return (
-    <div className="flex min-h-[calc(100svh-6rem)] flex-col gap-5 lg:min-h-0">
-      <form onSubmit={handleSave} noValidate className="flex flex-1 flex-col">
+    <div className="flex flex-col gap-5">
+      <form onSubmit={handleSave} noValidate className="flex flex-col">
         <SectionCard className="flex flex-col gap-5 lg:flex-row lg:gap-8">
           <div className="flex flex-col items-center gap-1.5 lg:w-[140px] lg:shrink-0">
             <div className="relative">
@@ -159,14 +169,16 @@ const ProfilePage = () => {
                 value={name}
                 autoComplete="name"
                 invalid={Boolean(nameError)}
-                aria-describedby={nameError ? nameErrorId : undefined}
+                aria-describedby={nameError ? nameErrorId : nameHelpId}
                 onChange={(event) => {
                   setName(event.target.value);
                   setNameError("");
                 }}
               />
               <FormError id={nameErrorId}>{nameError}</FormError>
-              {!nameError && <HelperText>Shown on receipts and to riders</HelperText>}
+              {!nameError && (
+                <HelperText id={nameHelpId}>Shown on receipts and to riders</HelperText>
+              )}
             </div>
 
             <LockedField
@@ -174,15 +186,15 @@ const ProfilePage = () => {
               value={formatPhone(user.phone)}
               shortLabel="Change"
               longLabel="Change number"
-              accessibleLabel="Change phone number"
-              onChange={() => setChangeKind("phone")}
+              onChange={() => setPhoneOpen(true)}
               helper={
                 <>
                   <span className="lg:hidden">
-                    You log in with this number. Changing it needs a code.
+                    For order updates and riders. Changing it needs a code.
                   </span>
                   <span className="hidden lg:inline">
-                    You log in with this number. We&apos;ll send a 6-digit code to the new one.
+                    For order updates and riders. We&apos;ll check it&apos;s you, then
+                    send a 6-digit code to the new number.
                   </span>
                 </>
               }
@@ -191,69 +203,58 @@ const ProfilePage = () => {
             <LockedField
               label="Email address"
               value={user.email}
-              shortLabel="Change"
-              longLabel="Change email"
-              accessibleLabel="Change email address"
-              onChange={() => setChangeKind("email")}
-              helper="Added at sign-up. Used for receipts and account recovery. Changing it needs a code."
+              helper="Used for receipts and account recovery. To change it, contact support."
             />
 
             {/* Desktop: Cancel and Save sit inside the card. */}
-            <div className="hidden justify-end gap-3 lg:flex">
-              <button type="button" onClick={handleCancel} className={buttonVariants.ghost}>
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!dirty}
-                className={`${buttonVariants.red} disabled:opacity-50 disabled:shadow-none`}
-              >
-                Save changes
-              </button>
-            </div>
+            {!isPhone && (
+              <div className="flex justify-end gap-3">
+                <button type="button" onClick={handleCancel} className={buttonVariants.ghost}>
+                  Cancel
+                </button>
+                {saveButton}
+              </div>
+            )}
           </div>
         </SectionCard>
 
         {/* Phone: red text link, then Save pinned to the bottom of the screen. */}
-        <div className="flex justify-center py-6 lg:hidden">
+        {isPhone && (
+          <>
+            <div className="flex justify-center py-6">
+              <button
+                type="button"
+                onClick={() => setDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 text-[13px] font-bold text-tomato hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato"
+              >
+                <TrashIcon size={15} />
+                Delete account
+              </button>
+            </div>
+            <ActionBar>{saveButton}</ActionBar>
+          </>
+        )}
+      </form>
+
+      {/* Desktop: red-outlined card below the form. */}
+      {!isPhone && (
+        <section className="flex items-center gap-4 rounded-[20px] border border-tomato/40 bg-cream-light px-6 py-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-[16px] font-extrabold text-tomato">Delete account</h2>
+            <p className="text-[13px] text-muted">
+              Removes {DELETED_SUMMARY}. This can&apos;t be undone.
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => setDeleteOpen(true)}
-            className="inline-flex items-center gap-1.5 text-[13px] font-bold text-tomato hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato"
+            className="inline-flex shrink-0 items-center gap-2 rounded-full border-[1.5px] border-tomato px-4 py-2.5 text-[14px] font-bold text-tomato transition-colors hover:bg-tomato/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato"
           >
             <TrashIcon size={15} />
             Delete account
           </button>
-        </div>
-        <div className="sticky bottom-0 -mx-4 -mb-6 mt-auto border-t border-sand bg-cream px-4 pb-5 pt-3 lg:hidden">
-          <button
-            type="submit"
-            disabled={!dirty}
-            className={`${buttonVariants.red} w-full disabled:opacity-50 disabled:shadow-none`}
-          >
-            Save changes
-          </button>
-        </div>
-      </form>
-
-      {/* Desktop: red-outlined card below the form. */}
-      <section className="hidden items-center gap-4 rounded-[20px] border border-tomato/40 bg-cream-light px-6 py-4 lg:flex">
-        <div className="min-w-0 flex-1">
-          <h2 className="font-display text-[16px] font-extrabold text-tomato">Delete account</h2>
-          <p className="text-[13px] text-muted">
-            Removes your order history, saved addresses and any referral credit. This
-            can&apos;t be undone.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setDeleteOpen(true)}
-          className="inline-flex shrink-0 items-center gap-2 rounded-full border-[1.5px] border-tomato px-4 py-2.5 text-[14px] font-bold text-tomato transition-colors hover:bg-tomato/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato"
-        >
-          <TrashIcon size={15} />
-          Delete account
-        </button>
-      </section>
+        </section>
+      )}
 
       {photoOpen && (
         <PhotoPicker
@@ -265,13 +266,12 @@ const ProfilePage = () => {
         />
       )}
 
-      {changeKind && (
-        <ChangeContactFlow
-          key={changeKind}
-          kind={changeKind}
-          currentValue={user[changeKind]}
-          onClose={() => setChangeKind(null)}
-          onDone={finishChange}
+      {phoneOpen && (
+        <ChangePhoneFlow
+          currentPhone={user.phone}
+          email={user.email}
+          onClose={() => setPhoneOpen(false)}
+          onDone={finishPhoneChange}
         />
       )}
 
@@ -281,11 +281,10 @@ const ProfilePage = () => {
           onDelete={() => {
             setDeleteOpen(false);
             deleteAccount();
+            showToast("Your account was deleted");
           }}
         />
       )}
-
-      <Toast toast={toast} />
     </div>
   );
 };

@@ -25,11 +25,23 @@ const CodeInput = React.forwardRef(
     }));
 
     const handleChange = (index, text) => {
-      const digits = onlyDigits(text);
+      // The box already held a digit, so typing over it gives two: keep the
+      // new one, which the browser puts after the selection.
+      const previous = value[index] ?? "";
+      let digits = onlyDigits(text);
+      if (previous && digits.length === 2 && digits.startsWith(previous)) {
+        digits = digits.slice(1);
+      }
       if (!digits) return;
-      const digit = digits[digits.length - 1];
-      onChange((value.slice(0, index) + digit + value.slice(index + 1)).slice(0, CODE_LENGTH));
-      focusBox(index + 1);
+      // More than one digit at once is SMS autofill (one-time-code) or a
+      // paste: fill from this box on, like handlePaste.
+      const filled = (value.slice(0, index) + digits).slice(0, CODE_LENGTH);
+      const next =
+        digits.length > 1
+          ? filled
+          : (value.slice(0, index) + digits + value.slice(index + 1)).slice(0, CODE_LENGTH);
+      onChange(next);
+      focusBox(index + digits.length);
     };
 
     const handleKeyDown = (index, event) => {
