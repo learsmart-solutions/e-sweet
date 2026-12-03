@@ -104,8 +104,36 @@ export const readReferralAccount = (email) => {
 
 const updateAccount = (email, update) => {
   const all = readAll();
-  all[accountKey(email)] = update(readReferralAccount(email));
+  // Spread first so fields this update doesn't know about (the saved code)
+  // are kept.
+  all[accountKey(email)] = {
+    ...all[accountKey(email)],
+    ...update(readReferralAccount(email)),
+  };
   writeAll(all);
+};
+
+// The account's referral code. Made from the name the first time it's
+// needed, then saved, so changing your name on Profile doesn't change a
+// code you may already have shared.
+export const getReferralCode = (user) => {
+  const key = accountKey(user?.email);
+  if (!key) return makeReferralCode(user || {});
+  const all = readAll();
+  if (all[key]?.code) return all[key].code;
+  const code = makeReferralCode(user);
+  all[key] = { ...all[key], code };
+  writeAll(all);
+  return code;
+};
+
+// Stand-in for the server deleting the account's referral data: coupons,
+// invited friends and the saved code.
+export const clearReferralAccount = (email) => {
+  const key = accountKey(email);
+  if (!key) return;
+  const { [key]: _removed, ...rest } = readAll();
+  writeAll(rest);
 };
 
 // coupon = {
@@ -197,7 +225,7 @@ export const takePendingReferral = () => {
 // Stand-in for `GET /me/referral` (see lib/request).
 export const fetchReferral = (user) =>
   simulateRequest(() => {
-    const code = makeReferralCode(user);
+    const code = getReferralCode(user);
     const { coupons, friends } = readReferralAccount(user.email);
     return { code, link: referralLink(code), coupons, friends };
   }, REQUEST_DELAY_MS);

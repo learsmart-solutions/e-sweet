@@ -125,44 +125,50 @@ export const useScrollTrack = (sectionRef) => {
   return { viewportRef, trackRef, x };
 };
 
-// Time each review stays on top while the deck auto-shuffles. Long enough to
-// read a one-line quote.
-const SHUFFLE_MS = 3000;
-// Short pause before the first shuffle, so a mouse passing over the deck
-// doesn't trigger it.
-const HOVER_DELAY_MS = 420;
+// Time each review stays on top while the deck auto-shuffles, counted from
+// the start of the swap (which itself takes about half a second), so about
+// 3.5s to read a quote.
+const SHUFFLE_MS = 4000;
 
 const nextOrder = (order) => [...order.slice(1), order[0]];
 
-// Testimonials: `order` lists card indexes from top to bottom. `advance` sends
-// the top card to the back; while `hovering` is true the deck shuffles itself
-// (never with reduced motion).
-export const useDeckShuffle = (count) => {
+// Testimonials: `order` lists card indexes from top to bottom. The deck
+// shuffles itself every SHUFFLE_MS while it is on screen, and every shuffle
+// restarts the timer. Content that moves on its own needs a way to stop it
+// (WCAG 2.2.2), so it holds still while a mouse is over it (`setHovering`) or
+// it has keyboard focus (`setKeyboardFocus`), and never moves on its own with
+// reduced motion. `step` is the visitor's own shuffle (click, tap, Enter or
+// Space): it sends the top card to the back and turns auto-shuffling off for
+// good, since they have taken control.
+export const useDeckShuffle = (count, deckRef) => {
   const [order, setOrder] = useState(() =>
     Array.from({ length: count }, (_, index) => index),
   );
   const [hovering, setHovering] = useState(false);
+  const [keyboardFocus, setKeyboardFocus] = useState(false);
+  const [userControl, setUserControl] = useState(false);
+  const onScreen = useInView(deckRef, { amount: 0.5 });
   const reduceMotion = useReducedMotion();
 
   const advance = useCallback(() => {
     setOrder((current) => nextOrder(current));
   }, []);
 
+  const step = useCallback(() => {
+    setUserControl(true);
+    advance();
+  }, [advance]);
+
+  const paused =
+    userControl || hovering || keyboardFocus || !onScreen || reduceMotion;
+
   useEffect(() => {
-    if (!hovering || reduceMotion) return undefined;
+    if (paused) return undefined;
+    const timer = window.setTimeout(advance, SHUFFLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [advance, order, paused]);
 
-    let interval;
-    const first = window.setTimeout(() => {
-      advance();
-      interval = window.setInterval(advance, SHUFFLE_MS);
-    }, HOVER_DELAY_MS);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(interval);
-    };
-  }, [advance, hovering, reduceMotion]);
-
-  return { order, advance, setHovering, reduceMotion };
+  return { order, step, setHovering, setKeyboardFocus, reduceMotion };
 };
 
 // Counts up from 0 to `value`, slowing towards the end, once the number

@@ -6,6 +6,7 @@ import SettingsDesktopNav from "../components/settings/SettingsDesktopNav";
 import SettingsSidebar from "../components/settings/SettingsSidebar";
 import SignedOutPrompt from "../components/settings/SignedOutPrompt";
 import SignOutDialog from "../components/settings/SignOutDialog";
+import ProfilePage from "../components/settings/account/ProfilePage";
 import Referral from "../components/settings/Referral";
 import Notifications from "../components/settings/Notifications";
 import FoodPreferencesPage from "../components/settings/account/FoodPreferencesPage";
@@ -52,6 +53,7 @@ const ComingSoon = ({ label }) => (
 
 // Section pages that are built, by section key.
 const sectionPages = {
+  profile: ProfilePage,
   addresses: SavedAddresses,
   referral: Referral,
   orders: OrderHistory,
@@ -254,6 +256,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   // keep their form, delete dialog and toast in this component, rendered
   // once outside both layouts.
   const pageProps = {
+    profile: { showToast },
     addresses: {
       addresses,
       loading: addressesRequest.loading,

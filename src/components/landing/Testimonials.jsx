@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef } from "react";
 import { motion } from "framer-motion";
 import Reveal from "./Reveal";
 import { useDeckShuffle } from "./animations/hooks";
@@ -19,33 +19,41 @@ const testimonials = [
   },
 ];
 
-// Phones send mouseenter on tap but mouseleave only when you tap somewhere
-// else, so a tap would start a shuffle that never stops. Only a real mouse
-// counts as hovering; touch users tap to advance instead.
-const isMouse = (event) => event.pointerType === "mouse";
-
 const TestimonialStack = () => {
-  const { order, advance, setHovering, reduceMotion } = useDeckShuffle(
-    testimonials.length,
-  );
+  const deckRef = useRef(null);
+  const { order, step, setHovering, setKeyboardFocus, reduceMotion } =
+    useDeckShuffle(testimonials.length, deckRef);
 
   const handleKeyDown = (event) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      advance();
+      step();
     }
   };
 
   return (
     <Reveal delay={0.08} y={24}>
       <div
+        ref={deckRef}
         className="relative mx-auto h-[340px] w-full max-w-[430px] cursor-pointer rounded-[26px] outline-none focus-visible:ring-2 focus-visible:ring-gold/70 focus-visible:ring-offset-4 focus-visible:ring-offset-tomato sm:h-[370px]"
-        onPointerEnter={(event) => isMouse(event) && setHovering(true)}
-        onPointerLeave={(event) => isMouse(event) && setHovering(false)}
-        onClick={advance}
+        // Phones send pointerenter on tap but pointerleave only when you tap
+        // somewhere else, so only a real mouse counts as hovering. Touch users
+        // stop the deck by tapping it (see `step`). A click or tap also
+        // focuses the deck, so only keyboard focus counts as focus here.
+        onPointerEnter={(event) =>
+          event.pointerType === "mouse" && setHovering(true)
+        }
+        onPointerLeave={(event) =>
+          event.pointerType === "mouse" && setHovering(false)
+        }
+        onFocus={(event) =>
+          setKeyboardFocus(event.currentTarget.matches(":focus-visible"))
+        }
+        onBlur={() => setKeyboardFocus(false)}
+        onClick={step}
         onKeyDown={handleKeyDown}
         role="group"
-        aria-label="Customer reviews. Hover or tap to shuffle."
+        aria-label="Customer reviews. They change every few seconds until you tap or press Enter, which shows the next one."
         tabIndex={0}
       >
         {testimonials.map((testimonial, index) => {
@@ -77,17 +85,16 @@ const TestimonialStack = () => {
           );
         })}
       </div>
-      <p className="mt-5 text-center text-[11px] font-semibold uppercase tracking-[0.18em] text-cream/55">
-        Hover or tap to shuffle
-      </p>
     </Reveal>
   );
 };
 
+// Phones and tablets stack the heading over the deck; from `lg` up they sit
+// side by side, heading on the left.
 const Testimonials = () => (
   <section className="overflow-hidden bg-tomato px-5 py-20 text-cream sm:px-8 md:py-28 lg:px-16">
-    <div className="mx-auto w-full max-w-[1312px]">
-      <Reveal className="text-center">
+    <div className="mx-auto grid w-full max-w-[1312px] items-center gap-12 sm:gap-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-16 xl:gap-24">
+      <Reveal className="text-center lg:text-left">
         <p className="font-display text-[10px] font-bold uppercase tracking-[0.32em] text-gold sm:text-[11px]">
           Word on the street
         </p>
@@ -96,9 +103,7 @@ const Testimonials = () => (
         </h2>
       </Reveal>
 
-      <div className="mt-12 sm:mt-14">
-        <TestimonialStack />
-      </div>
+      <TestimonialStack />
     </div>
   </section>
 );
