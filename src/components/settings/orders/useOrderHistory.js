@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "../../../lib/router";
-import { whatsappLink } from "../../../lib/whatsapp";
+import { openWhatsApp } from "../../../lib/whatsapp";
+import { sendReport } from "../../../lib/support";
 import { isOrderActive } from "../../../lib/orders";
 import useMediaQuery from "../../../hooks/useMediaQuery";
 import { DESKTOP_QUERY } from "../settingsStyles";
@@ -85,14 +86,10 @@ const useOrderHistory = ({ orders = [], orderCode = null, reorderItems, showToas
 
   const handleTrack = useCallback(() => {
     if (!activeOrder) return;
-    const link = whatsappLink(
+    const opened = openWhatsApp(
       `Hey e'sweet, I want to track my order (#${activeOrder.id}).`,
     );
-    if (!link) {
-      showToast("WhatsApp is unavailable right now.", "error");
-      return;
-    }
-    window.open(link, "_blank", "noopener,noreferrer");
+    if (!opened) showToast("WhatsApp is unavailable right now.", "error");
   }, [activeOrder, showToast]);
 
   const handleDownload = useCallback(
@@ -177,23 +174,20 @@ const useOrderHistory = ({ orders = [], orderCode = null, reorderItems, showToas
   const handleReportSent = useCallback(
     (report) => {
       if (!reportOrder) return;
-      const lines = [
-        `Hi e'sweet, I'd like to report an issue with order ${reportOrder.id}.`,
-        `Issue: ${report.issue}`,
-        `Details: ${report.details}`,
-      ];
-      if (report.photoName) {
-        lines.push(
-          `I'll send a photo (${report.photoName}) next.`,
-        );
-      }
-      const link = whatsappLink(lines.join("\n"));
+      // Same message format and sender as Help > Report an issue.
+      const { ok } = sendReport({
+        intro: `Hi e'sweet, I'd like to report an issue with order ${reportOrder.id}.`,
+        fields: [
+          ["Issue", report.issue],
+          ["Details", report.details],
+        ],
+        photoName: report.photoName,
+      });
       setReportOrder(null);
-      if (!link) {
+      if (!ok) {
         showToast("WhatsApp is unavailable right now.", "error");
         return;
       }
-      window.open(link, "_blank", "noopener,noreferrer");
       showToast("Opening WhatsApp…");
     },
     [reportOrder, showToast],

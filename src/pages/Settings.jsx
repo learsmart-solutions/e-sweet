@@ -10,6 +10,7 @@ import ProfilePage from "../components/settings/account/ProfilePage";
 import Referral from "../components/settings/Referral";
 import Notifications from "../components/settings/Notifications";
 import FoodPreferencesPage from "../components/settings/account/FoodPreferencesPage";
+import HelpPage from "../components/settings/account/HelpPage";
 import SavedAddresses, {
   AddressModal,
   DeleteAddressDialog,
@@ -58,6 +59,7 @@ const sectionPages = {
   orders: OrderHistory,
   notifications: Notifications,
   "food-preferences": FoodPreferencesPage,
+  help: HelpPage,
 };
 
 // /settings/orders/ES-1042 is Order history with that order open. Returns
@@ -274,6 +276,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
       showToast,
     },
     "food-preferences": { user, showToast },
+    help: { user, showToast },
   };
 
   const displayGroups = useMemo(() => {

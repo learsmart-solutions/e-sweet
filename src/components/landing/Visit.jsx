@@ -2,13 +2,9 @@ import React from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import Reveal from "./Reveal";
 import { scrollIn, visitCard, visitPin } from "./animations/presets";
-import { contactPhoneLink } from "../../lib/contact";
+import { OPENING_HOURS, contactPhoneLink } from "../../lib/contact";
 
-const hours = [
-  { days: "Mon – Thu", time: "09:00 – 21:00" },
-  { days: "Fri – Sat", time: "09:00 – 21:00" },
-  { days: "Sunday", time: "11:00 – 21:00" },
-];
+const hours = OPENING_HOURS;
 
 const address = "20A Idiroko Road, Sango Otta, Ogun State, Nigeria";
 const mapEmbed = `https://www.google.com/maps?q=${encodeURIComponent(
