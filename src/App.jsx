@@ -20,6 +20,13 @@ const knownRoutes = new Set([
 ]);
 
 // Settings owns everything under /settings (home and its section pages).
+// Settings pages whose Save button is pinned to the bottom of a phone screen
+// (kit/SettingsForm ActionBar). The WhatsApp button would cover it there.
+const PINNED_BAR_ROUTES = new Set([
+  "/settings/profile",
+  "/settings/food-preferences",
+]);
+
 const isSettingsRoute = (route) =>
   route === "/settings" || route.startsWith("/settings/");
 
@@ -68,6 +75,7 @@ const App = () => {
             route === "/checkout" ||
             route === "/checkout-auth"
           }
+          hiddenOnPhone={PINNED_BAR_ROUTES.has(route)}
         />
       )}
     </StoreProvider>

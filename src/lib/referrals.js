@@ -9,6 +9,7 @@
 // like the network request the page will make once the API exists.
 
 import { formatNaira } from "./money";
+import { simulateRequest } from "./request";
 
 // Confirmed 25 Nov 2026: ₦500 off, ₦3,000 minimum order.
 export const REFERRAL_REWARD = 500;
@@ -193,27 +194,10 @@ export const takePendingReferral = () => {
 
 // ---- Request ------------------------------------------------------------
 
-export class OfflineError extends Error {
-  constructor() {
-    super("No internet connection");
-    this.name = "OfflineError";
-  }
-}
-
-const isOffline = () =>
-  typeof navigator !== "undefined" && navigator.onLine === false;
-
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// Stand-in for `GET /me/referral`. It takes a moment and fails when the
-// device is offline, like the real request will, so the loading and
-// no-internet screens behave the same once the API is wired in.
-export const fetchReferral = async (user) => {
-  if (isOffline()) throw new OfflineError();
-  await wait(REQUEST_DELAY_MS);
-  if (isOffline()) throw new OfflineError();
-
-  const code = makeReferralCode(user);
-  const { coupons, friends } = readReferralAccount(user.email);
-  return { code, link: referralLink(code), coupons, friends };
-};
+// Stand-in for `GET /me/referral` (see lib/request).
+export const fetchReferral = (user) =>
+  simulateRequest(() => {
+    const code = makeReferralCode(user);
+    const { coupons, friends } = readReferralAccount(user.email);
+    return { code, link: referralLink(code), coupons, friends };
+  }, REQUEST_DELAY_MS);

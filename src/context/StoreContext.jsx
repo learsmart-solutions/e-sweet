@@ -6,6 +6,9 @@ import React, {
   useState,
 } from "react";
 import { menuItems } from "../data/menu";
+import { createOrderCode } from "../lib/orderCode";
+import { saveOrder } from "../lib/orders";
+import { TAKEAWAY_PACK_FEE } from "../lib/pricing";
 import {
   grantWelcomeCoupon,
   makeReferralCode,
@@ -73,6 +76,9 @@ export const StoreProvider = ({ children }) => {
   });
   // Bumped after a coupon changes so `coupons` re-reads storage.
   const [couponsVersion, setCouponsVersion] = useState(0);
+  // Orders live in lib/orders (the stand-in for the orders API). Bumped
+  // after checkout saves one, so an open Order history requests them again.
+  const [ordersVersion, setOrdersVersion] = useState(0);
 
   useEffect(() => {
     if (user) writeJson(USER_KEY, user);
@@ -190,11 +196,43 @@ export const StoreProvider = ({ children }) => {
     );
   };
 
+  // Called by checkout when an order is placed. saveOrder writes it under
+  // the signed-in account straight away, so a reload right after checkout
+  // can't lose it.
+  const addOrder = (order) => {
+    if (!order || !user) return null;
+    const saved = saveOrder(user, {
+      ...order,
+      id: order.id || createOrderCode(),
+    });
+    setOrdersVersion((value) => value + 1);
+    return saved;
+  };
+
   const addItem = (id) => {
     setCart((current) => ({
       ...current,
       [id]: (current[id] || 0) + 1,
     }));
+  };
+
+  // Reorder: put an old order's items in the bag at that order's quantities.
+  // Quantities are set, not added, so tapping Reorder again (or reordering
+  // while those items are still in the bag) never doubles them. Items
+  // already in the bag at a higher quantity are left as they are.
+  const reorderItems = (items) => {
+    const wanted = {};
+    items.forEach(({ id, qty }) => {
+      if (!id) return;
+      wanted[id] = (wanted[id] || 0) + Math.max(1, Number(qty) || 1);
+    });
+    setCart((current) => {
+      const next = { ...current };
+      Object.entries(wanted).forEach(([id, qty]) => {
+        next[id] = Math.max(next[id] || 0, qty);
+      });
+      return next;
+    });
   };
 
   const removeItem = (id) => {
@@ -321,8 +359,7 @@ export const StoreProvider = ({ children }) => {
       ),
     [cartEntries],
   );
-  const takeawayPackFee = 400;
-  const packs = packCount * takeawayPackFee;
+  const packs = packCount * TAKEAWAY_PACK_FEE;
   const bagTotal = subtotal + packs;
 
   const value = {
@@ -341,9 +378,12 @@ export const StoreProvider = ({ children }) => {
     updateAddress,
     deleteAddress,
     setDefaultAddress,
+    ordersVersion,
+    addOrder,
     notifications,
     updateNotification,
     addItem,
+    reorderItems,
     removeItem,
     clearCart,
     signup,

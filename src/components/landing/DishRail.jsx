@@ -1,24 +1,24 @@
-import React, {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { AnimatePresence, motion, useScroll, useTransform } from "framer-motion";
+import React, { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { dishes } from "../../data/menu";
 import { Link } from "../../lib/router";
 import { useStore } from "../../context/StoreContext";
 import usePauseOffscreen from "../../hooks/usePauseOffscreen";
+import { useDecodeImages, useScrollTrack } from "./animations/hooks";
+import { toastPop } from "./animations/presets";
+
+// Decoded before the rail reaches the viewport so the first horizontal pass
+// never hitches on image decoding.
+const dishImages = dishes.map((dish) => dish.image);
 
 const DishRail = () => {
   const sectionRef = useRef(null);
-  const viewportRef = useRef(null);
-  const trackRef = useRef(null);
-  const [maxX, setMaxX] = useState(0);
   const [toast, setToast] = useState(null);
   const { user } = useStore();
 
   usePauseOffscreen(sectionRef);
+  const { viewportRef, trackRef, x } = useScrollTrack(sectionRef);
+  useDecodeImages(dishImages);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -29,45 +29,6 @@ const DishRail = () => {
   const handleAdd = () => {
     setToast({ type: user ? "menu" : "auth" });
   };
-
-  const { scrollYProgress } = useScroll({
-    target: sectionRef,
-    offset: ["start start", "end end"],
-  });
-
-  const x = useTransform(scrollYProgress, (progress) => -maxX * progress);
-
-  // Decode the dish art before the rail reaches the viewport so the first
-  // horizontal pass never hitches on image decoding.
-  useEffect(() => {
-    dishes.forEach((dish) => {
-      const image = new Image();
-      image.src = dish.image;
-      const decoded = image.decode?.();
-      if (decoded) decoded.catch(() => {});
-    });
-  }, []);
-
-  useLayoutEffect(() => {
-    const measure = () => {
-      if (!trackRef.current || !viewportRef.current) return;
-      setMaxX(
-        Math.max(0, trackRef.current.scrollWidth - viewportRef.current.clientWidth),
-      );
-    };
-
-    measure();
-    window.addEventListener("resize", measure);
-
-    const observer = new ResizeObserver(measure);
-    if (trackRef.current) observer.observe(trackRef.current);
-    if (viewportRef.current) observer.observe(viewportRef.current);
-
-    return () => {
-      window.removeEventListener("resize", measure);
-      observer.disconnect();
-    };
-  }, []);
 
   return (
     <section
@@ -169,10 +130,7 @@ const DishRail = () => {
           <motion.div
             role="status"
             aria-live="polite"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 16 }}
-            transition={{ duration: 0.2, ease: [0.2, 0.75, 0.2, 1] }}
+            {...toastPop}
             className="fixed inset-x-4 bottom-24 z-[75] mx-auto max-w-[420px] rounded-2xl bg-cream-light p-4 text-ink shadow-[0_18px_50px_rgba(0,0,0,0.3)] ring-1 ring-black/10 sm:bottom-6"
           >
             <div className="flex items-start gap-3">
