@@ -22,6 +22,8 @@ import {
  * attribute, so the parent passes the `formId` it used.
  *
  * Calls `onSent()` after WhatsApp opened and `onFail()` when it could not.
+ * Pass `descriptionRef` so a validation error can move focus to the
+ * description.
  */
 const ReportForm = ({ formId, variant, user, onSent, onFail, descriptionRef }) => {
   const isScreen = variant === "screen";
@@ -44,10 +46,14 @@ const ReportForm = ({ formId, variant, user, onSent, onFail, descriptionRef }) =
     }
 
     const { ok } = sendReport({
-      category,
-      description,
-      screenshotName: screenshot?.name,
-      user,
+      intro: "Hi e'sweet customer care! I'd like to report an issue.",
+      fields: [
+        ["Topic", category],
+        ["Name", user?.name],
+        ["Email", user?.email],
+      ],
+      text: description,
+      photoName: screenshot?.name,
     });
     if (!ok) {
       onFail();

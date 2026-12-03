@@ -115,10 +115,15 @@ export const SettingsGroup = ({ title, items }) => (
   </section>
 );
 
+// The row look shared by Settings home and pages with their own rows (Help
+// and support), so they stay identical.
+export const settingsRowClass =
+  "flex w-full items-center gap-3 bg-cream-light px-4 py-3 text-left transition-colors hover:bg-[#fff8ec] focus-visible:relative focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-tomato";
+
 export const SettingsRow = ({ label, description, icon, to }) => (
   <Link
     to={to}
-    className="flex w-full items-center gap-3 bg-cream-light px-4 py-3 transition-colors hover:bg-[#fff8ec] focus-visible:relative focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-tomato"
+    className={settingsRowClass}
   >
     <span className="grid size-10 shrink-0 place-items-center rounded-full bg-cream">
       <img src={icon} alt="" width="20" height="20" />

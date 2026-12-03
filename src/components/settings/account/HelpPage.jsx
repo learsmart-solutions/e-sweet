@@ -1,37 +1,25 @@
 import React, { useId, useRef, useState } from "react";
-import { useStore } from "../../../context/StoreContext";
 import { whatsappLink } from "../../../lib/whatsapp";
 import {
-  REPORT_SENT_MESSAGE,
-  SHOP_ADDRESS,
-  SUPPORT_CHAT_MESSAGE,
+  OPENING_HOURS_SHORT,
   SUPPORT_EMAIL,
-  SUPPORT_HOURS,
   supportEmailLink,
-} from "../../../lib/support";
+} from "../../../lib/contact";
+import { REPORT_SENT_MESSAGE, SUPPORT_CHAT_MESSAGE } from "../../../lib/support";
 import faqItems from "../../../data/faq.json";
 import WhatsAppIcon from "../../WhatsAppIcon";
-import Toast from "../kit/Toast";
-import useToast from "../kit/useToast";
 import SettingsOverlay from "../kit/SettingsOverlay";
 import ReportForm from "./help/ReportForm";
-import { APP_VERSION } from "../sections";
-import { buttonVariants } from "../settingsStyles";
+import { LegalInfo, settingsRowClass } from "../SettingsParts";
+import { DESKTOP_QUERY, buttonVariants } from "../settingsStyles";
 import {
   AlertIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  DocumentIcon,
   HelpIcon,
   MailIcon,
-  ShieldIcon,
 } from "../kit/icons";
 import useMediaQuery from "../../../hooks/useMediaQuery";
-
-export const sectionKey = "help";
-
-const rowClass =
-  "flex w-full items-center gap-3 bg-cream-light px-4 py-3 text-left transition-colors hover:bg-[#fff8ec] focus-visible:relative focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-tomato";
 
 const RowIcon = ({ children }) => (
   <span className="grid size-9 shrink-0 place-items-center rounded-full bg-tomato/10 text-tomato">
@@ -46,18 +34,20 @@ const RowText = ({ title, children }) => (
   </span>
 );
 
-// "No WhatsApp? Email support@esweet.ng" - the fallback shown with the form.
-const EmailFallback = ({ className = "" }) => (
-  <p className={`text-[12px] text-muted ${className}`}>
-    No WhatsApp? Email{" "}
-    <a
-      href={supportEmailLink("Issue report")}
-      className="font-semibold text-tomato underline underline-offset-2"
-    >
-      {SUPPORT_EMAIL}
-    </a>
-  </p>
-);
+// "No WhatsApp? Email support@…", shown with the form. Hidden while there is
+// no confirmed support email (lib/contact SUPPORT_EMAIL is empty).
+const EmailFallback = ({ className = "" }) =>
+  SUPPORT_EMAIL ? (
+    <p className={`text-[12px] text-muted ${className}`}>
+      No WhatsApp? Email{" "}
+      <a
+        href={supportEmailLink("Issue report")}
+        className="font-semibold text-tomato underline underline-offset-2"
+      >
+        {SUPPORT_EMAIL}
+      </a>
+    </p>
+  ) : null;
 
 /**
  * Settings > Help and support (/settings/help).
@@ -68,21 +58,20 @@ const EmailFallback = ({ className = "" }) => (
  *   list as the landing page).
  * - Report an issue: desktop shows the form in a card under the help rows;
  *   phone opens it as a full-screen page. Both send through
- *   lib/support.js#sendReport, which for now opens WhatsApp with the report
+ *   lib/support.js sendReport, which for now opens WhatsApp with the report
  *   typed out (no support API exists yet).
- * - Terms and Privacy have no pages yet, so they are shown as plain rows.
  *
- * pages/Settings.jsx mounts this component twice (phone and desktop
- * layouts), so ids come from useId.
+ * Registered in Settings.jsx `sectionPages`, which mounts it once, for the
+ * visible layout. `showToast` is Settings' shared toast.
  */
-const HelpPage = () => {
-  const { user } = useStore();
-  const { toast, showToast } = useToast();
-  const isDesktop = useMediaQuery("(min-width: 1024px)");
+const HelpPage = ({ user, showToast }) => {
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const faqPanelId = useId();
+  const chatTitleId = useId();
   const cardFormId = useId();
   const screenFormId = useId();
   const cardDescriptionRef = useRef(null);
+  const screenDescriptionRef = useRef(null);
   const reportCardRef = useRef(null);
 
   const [faqOpen, setFaqOpen] = useState(false);
@@ -92,10 +81,15 @@ const HelpPage = () => {
 
   const handleSent = () => {
     setReportOpen(false);
-    showToast(REPORT_SENT_MESSAGE);
+    showToast(REPORT_SENT_MESSAGE, "success");
   };
   const handleFail = () =>
-    showToast(`Couldn't open WhatsApp. Email ${SUPPORT_EMAIL} instead.`, "error");
+    showToast(
+      SUPPORT_EMAIL
+        ? `Couldn't open WhatsApp. Email ${SUPPORT_EMAIL} instead.`
+        : "Couldn't open WhatsApp. Please try again.",
+      "error",
+    );
 
   // Phone opens the full-screen form; desktop brings the inline card into
   // view and puts the cursor in it.
@@ -110,7 +104,7 @@ const HelpPage = () => {
 
   const whatsappCard = (
     <section
-      aria-labelledby={`${faqPanelId}-chat`}
+      aria-labelledby={chatTitleId}
       className="flex flex-col items-start gap-4 rounded-[20px] bg-[#2f7d4f] p-5 text-white lg:self-start lg:p-6"
     >
       <div className="flex items-center gap-3">
@@ -119,13 +113,13 @@ const HelpPage = () => {
         </span>
         <div className="flex flex-col gap-0.5">
           <h2
-            id={`${faqPanelId}-chat`}
+            id={chatTitleId}
             className="font-display text-[18px] font-extrabold tracking-[-0.01em] lg:text-[24px]"
           >
             Chat on WhatsApp
           </h2>
           <p className="text-[12px] text-white/85">
-            Fastest way to reach us · {SUPPORT_HOURS}
+            Fastest way to reach us · {OPENING_HOURS_SHORT}
           </p>
         </div>
       </div>
@@ -149,13 +143,14 @@ const HelpPage = () => {
           type="button"
           onClick={() => setFaqOpen((open) => !open)}
           aria-expanded={faqOpen}
-          aria-controls={faqPanelId}
-          className={rowClass}
+          // Only point at the panel while it exists.
+          aria-controls={faqOpen ? faqPanelId : undefined}
+          className={settingsRowClass}
         >
           <RowIcon>
             <HelpIcon size={18} />
           </RowIcon>
-          <RowText title="FAQ">Delivery areas, payments, packs</RowText>
+          <RowText title="FAQ">Delivery areas, ordering ahead, payments</RowText>
           {faqOpen ? (
             <ChevronDownIcon size={18} className="text-ink" />
           ) : (
@@ -180,7 +175,7 @@ const HelpPage = () => {
         )}
       </li>
       <li>
-        <button type="button" onClick={startReport} className={rowClass}>
+        <button type="button" onClick={startReport} className={settingsRowClass}>
           <RowIcon>
             <AlertIcon size={18} />
           </RowIcon>
@@ -191,15 +186,17 @@ const HelpPage = () => {
           <ChevronRightIcon size={18} className="text-ink" />
         </button>
       </li>
-      <li>
-        <a href={supportEmailLink()} className={rowClass}>
-          <RowIcon>
-            <MailIcon size={18} />
-          </RowIcon>
-          <RowText title="Email us instead">{SUPPORT_EMAIL}</RowText>
-          <ChevronRightIcon size={18} className="text-ink" />
-        </a>
-      </li>
+      {SUPPORT_EMAIL && (
+        <li>
+          <a href={supportEmailLink()} className={settingsRowClass}>
+            <RowIcon>
+              <MailIcon size={18} />
+            </RowIcon>
+            <RowText title="Email us instead">{SUPPORT_EMAIL}</RowText>
+            <ChevronRightIcon size={18} className="text-ink" />
+          </a>
+        </li>
+      )}
     </ul>
   );
 
@@ -216,55 +213,37 @@ const HelpPage = () => {
       </div>
 
       {/* Desktop: the report form sits on the page. */}
-      <section
-        ref={reportCardRef}
-        aria-labelledby={`${cardFormId}-title`}
-        className="hidden rounded-[24px] bg-cream-light p-6 lg:block"
-      >
-        <h2
-          id={`${cardFormId}-title`}
-          className="mb-4 font-display text-[20px] font-extrabold tracking-[-0.02em] text-ink"
+      {isDesktop && (
+        <section
+          ref={reportCardRef}
+          aria-labelledby={`${cardFormId}-title`}
+          className="rounded-[24px] bg-cream-light p-6"
         >
-          Report an issue
-        </h2>
-        <ReportForm
-          formId={cardFormId}
-          variant="card"
-          user={user}
-          descriptionRef={cardDescriptionRef}
-          onSent={handleSent}
-          onFail={handleFail}
-        />
-        <div className="mt-4 flex items-center justify-between gap-4">
-          <EmailFallback />
-          <button type="submit" form={cardFormId} className={buttonVariants.red}>
-            Send report
-          </button>
-        </div>
-      </section>
+          <h2
+            id={`${cardFormId}-title`}
+            className="mb-4 font-display text-[20px] font-extrabold tracking-[-0.02em] text-ink"
+          >
+            Report an issue
+          </h2>
+          <ReportForm
+            formId={cardFormId}
+            variant="card"
+            user={user}
+            descriptionRef={cardDescriptionRef}
+            onSent={handleSent}
+            onFail={handleFail}
+          />
+          <div className="mt-4 flex items-center justify-between gap-4">
+            <EmailFallback />
+            <button type="submit" form={cardFormId} className={buttonVariants.red}>
+              Send report
+            </button>
+          </div>
+        </section>
+      )}
 
-      {/* Phone only: legal rows and the footer. Terms and Privacy pages do
-          not exist yet, so the rows are not links. */}
-      <section className="flex flex-col gap-2 lg:hidden">
-        <h2 className="text-[12px] font-bold uppercase tracking-[0.06em] text-muted">Legal</h2>
-        <ul className="flex flex-col gap-px overflow-hidden rounded-[18px] bg-sand">
-          {[
-            { label: "Terms of service", Icon: DocumentIcon },
-            { label: "Privacy policy", Icon: ShieldIcon },
-          ].map(({ label, Icon }) => (
-            <li key={label} className="flex items-center gap-3 bg-cream-light px-4 py-3">
-              <RowIcon>
-                <Icon size={18} />
-              </RowIcon>
-              <span className="flex-1 text-[15px] font-semibold text-ink">{label}</span>
-              <span className="text-[12px] text-muted">Coming soon</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <p className="py-2 text-center text-[11px] text-muted lg:hidden">
-        e&apos;sweet · version {APP_VERSION} · {SHOP_ADDRESS}
-      </p>
+      {/* Phone: terms, privacy and version, as on Settings home. */}
+      {!isDesktop && <LegalInfo />}
 
       {/* Phone: the report form as a full-screen page. */}
       {reportOpen && !isDesktop && (
@@ -286,13 +265,12 @@ const HelpPage = () => {
             formId={screenFormId}
             variant="screen"
             user={user}
+            descriptionRef={screenDescriptionRef}
             onSent={handleSent}
             onFail={handleFail}
           />
         </SettingsOverlay>
       )}
-
-      <Toast toast={toast} />
     </div>
   );
 };

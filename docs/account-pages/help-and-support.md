@@ -3,17 +3,17 @@
 Figma: "7 · Help and support" (phone home, phone report form, desktop, and the
 "Report sent" state).
 Code: `src/components/settings/account/HelpPage.jsx`,
-`src/components/settings/account/help/ReportForm.jsx`, `src/lib/support.js`.
+`src/components/settings/account/help/ReportForm.jsx`, `src/lib/support.js`, `src/lib/contact.js`.
 
 ## What it does
 
 | Part | Behaviour |
 | --- | --- |
-| Chat on WhatsApp | Green card, "Fastest way to reach us · 09:00–21:00". **Start a chat →** opens `wa.me/<WHATSAPP_NUMBER>` (number from `src/lib/contact.js`) in a new tab with a short greeting. Hidden if no number is configured. |
+| Chat on WhatsApp | Green card, "Fastest way to reach us · Mon–Sat 09:00–21:00 · Sun 11:00–21:00" (`OPENING_HOURS_SHORT`, next to the `OPENING_HOURS` the landing page uses). **Start a chat →** opens `wa.me/<WHATSAPP_NUMBER>` (number from `src/lib/contact.js`) in a new tab with a short greeting. Hidden if no number is configured. |
 | FAQ | Row expands in place and lists the questions from `src/data/faq.json` (the same data as the landing page). Each answer opens with a native `<details>`. |
 | Report an issue | **Desktop**: the form is a card on the page; the row scrolls to it and focuses the text box. **Phone**: the row opens a full-screen "Report an issue" page. |
-| Email us instead | `mailto:support@esweet.ng`. |
-| Legal (phone) | Terms of service and Privacy policy are shown as plain rows marked "Coming soon", because those pages do not exist yet. Make them links when they do. |
+| Email us instead | `mailto:` the `SUPPORT_EMAIL` in `src/lib/contact.js`. While that constant is empty, this row and the "No WhatsApp? Email…" fallback are hidden. |
+| Legal (phone) | The same `LegalInfo` as Settings home: Terms of service, Privacy policy and the version. Plain text until those pages exist. |
 | Footer (phone) | "e'sweet · version 1.0.0 · 20A Idiroko Road, Sango Otta". |
 
 ### The report form
@@ -38,8 +38,11 @@ Code: `src/components/settings/account/HelpPage.jsx`,
   `REPORT_SENT_MESSAGE` if the team wants it softened meanwhile.
 - A screenshot cannot travel inside a link. Its file name is added to the
   message and the person attaches the file in the chat (the form says so).
-- Contact details (`SUPPORT_EMAIL`, `SUPPORT_HOURS`, `SHOP_ADDRESS`) are
-  constants at the top of `src/lib/support.js`.
+- Contact details (`SUPPORT_EMAIL`, `OPENING_HOURS`) live in
+  `src/lib/contact.js`, next to the phone numbers. `support@esweet.ng` is
+  not confirmed yet.
+- Order history's "Report an issue" uses the same `sendReport` and
+  `buildReportMessage`, so both reports read the same way.
 
 ## Design decisions to confirm
 
