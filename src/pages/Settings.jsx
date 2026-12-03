@@ -8,6 +8,7 @@ import SignedOutPrompt from "../components/settings/SignedOutPrompt";
 import SignOutDialog from "../components/settings/SignOutDialog";
 import Referral from "../components/settings/Referral";
 import Notifications from "../components/settings/Notifications";
+import FoodPreferencesPage from "../components/settings/account/FoodPreferencesPage";
 import SavedAddresses, {
   AddressModal,
   DeleteAddressDialog,
@@ -39,7 +40,6 @@ import {
   settingsGroups,
   settingsItems,
 } from "../components/settings/sections";
-import SectionContent from "../components/settings/SectionContent";
 
 // Section pages (Profile, Saved addresses, …) are being built separately.
 // Until one lands, its route shows this panel inside the Settings shell.
@@ -55,6 +55,7 @@ const sectionPages = {
   referral: Referral,
   orders: OrderHistory,
   notifications: Notifications,
+  "food-preferences": FoodPreferencesPage,
 };
 
 // /settings/orders/ES-1042 is Order history with that order open. Returns
@@ -84,7 +85,7 @@ const OFFLINE_SAVE_MESSAGE =
 const SectionBody = ({ section, layout, pageProps = {} }) => {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const Page = sectionPages[section.key];
-  if (!Page) return <SectionContent section={section} fallback={<ComingSoon label={section.label} />} />;
+  if (!Page) return <ComingSoon label={section.label} />;
   if (isDesktop !== (layout === "desktop")) return null;
   return <Page layout={layout} {...pageProps[section.key]} />;
 };
@@ -269,6 +270,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
       onUpdateNotification: updateNotification,
       showToast,
     },
+    "food-preferences": { user, showToast },
   };
 
   const displayGroups = useMemo(() => {

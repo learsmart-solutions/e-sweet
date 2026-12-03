@@ -153,7 +153,7 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
   // Signed-in customers start with their saved Food preferences (kitchen
   // note and allergies); they can still edit the note for this order.
   const [note, setNote] = useState(() =>
-    user ? buildKitchenNote(readFoodPreferences()) : "",
+    user ? buildKitchenNote(readFoodPreferences(user.email)) : "",
   );
   const [errors, setErrors] = useState({});
   const [placed, setPlaced] = useState(false);

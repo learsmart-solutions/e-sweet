@@ -78,12 +78,14 @@ export const SectionCard = ({ children, className = "" }) => (
   </div>
 );
 
-// Phone: a bar pinned to the bottom of the screen holding the primary
-// action. Desktop: a plain right-aligned button row inside the card.
-// The page root must be a flex column with a min-height so `mt-auto` can
-// push the bar to the bottom (see the section pages).
+// Phone: a bar fixed to the bottom of the screen holding the primary
+// action. It is about 81px tall, which fits in the `pb-24` that the phone
+// <main> in Settings.jsx already leaves, so nothing scrolls under it and the
+// page needs no min-height. App.jsx hides the WhatsApp button on phones for
+// these pages so it doesn't cover the bar.
+// Desktop: a plain right-aligned button row inside the card.
 export const ActionBar = ({ children }) => (
-  <div className="sticky bottom-0 -mx-4 -mb-6 mt-auto border-t border-sand bg-cream px-4 pb-5 pt-3 lg:static lg:mx-0 lg:mb-0 lg:mt-6 lg:flex lg:justify-end lg:gap-3 lg:border-0 lg:bg-transparent lg:p-0">
+  <div className="fixed inset-x-0 bottom-0 z-30 border-t border-sand bg-cream px-4 pb-5 pt-3 lg:static lg:mt-6 lg:flex lg:justify-end lg:gap-3 lg:border-0 lg:bg-transparent lg:p-0">
     {children}
   </div>
 );
