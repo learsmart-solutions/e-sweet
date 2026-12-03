@@ -4,6 +4,8 @@ import { Link } from "../lib/router";
 import BrandLogo from "./BrandLogo";
 
 const links = [
+  // #home is the end of the hero, past the intro animation (see Hero.jsx).
+  { label: "Home", href: "#home" },
   { label: "Our story", href: "#story" },
   { label: "Menu", href: "#menu" },
   { label: "How it works", href: "#how" },

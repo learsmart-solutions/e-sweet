@@ -6,8 +6,10 @@ import { SETTINGS_PATH } from "./sections";
 import chevronDownIcon from "../../assets/icons/settings/chevron-down-12.svg";
 
 // Landing sections are hash anchors on the home page, so they load "/"
-// in full and the browser scrolls to the anchor.
+// in full and the browser scrolls to the anchor. Home opens the landing page
+// at the end of the hero (#home), past the intro animation.
 const links = [
+  { label: "Home", href: "/#home" },
   { label: "Our story", href: "/#story" },
   { label: "Menu", to: "/menu" },
   { label: "How it works", href: "/#how" },

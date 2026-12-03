@@ -8,6 +8,7 @@ import SignedOutPrompt from "../components/settings/SignedOutPrompt";
 import SignOutDialog from "../components/settings/SignOutDialog";
 import Referral from "../components/settings/Referral";
 import Notifications from "../components/settings/Notifications";
+import FoodPreferencesPage from "../components/settings/account/FoodPreferencesPage";
 import SavedAddresses, {
   AddressModal,
   DeleteAddressDialog,
@@ -54,6 +55,7 @@ const sectionPages = {
   referral: Referral,
   orders: OrderHistory,
   notifications: Notifications,
+  "food-preferences": FoodPreferencesPage,
 };
 
 // /settings/orders/ES-1042 is Order history with that order open. Returns
@@ -268,6 +270,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
       onUpdateNotification: updateNotification,
       showToast,
     },
+    "food-preferences": { user, showToast },
   };
 
   const displayGroups = useMemo(() => {
