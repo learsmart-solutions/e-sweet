@@ -11,19 +11,19 @@ const onlyDigits = (text = "") => text.replace(/\D/g, "");
  *   between boxes, and pasting a whole code fills every box.
  * - The first box has `autoComplete="one-time-code"` so phones can offer the
  *   code from the incoming SMS.
- * - The parent can call `ref.current.focus()` to focus the first empty box,
- *   or `ref.current.focus(0)` right after clearing the value (this render's
- *   `value` is still the old one).
+ * - The parent can call `ref.current.focus()` to focus the first empty box.
+ * - `readOnly` keeps the boxes focusable while a code is being checked
+ *   (a disabled box would drop focus to the page).
  */
 const CodeInput = React.forwardRef(
-  ({ value, onChange, invalid = false, disabled = false }, ref) => {
+  ({ value, onChange, invalid = false, disabled = false, readOnly = false }, ref) => {
     const boxes = useRef([]);
 
     const focusBox = (index) =>
       boxes.current[Math.max(0, Math.min(CODE_LENGTH - 1, index))]?.focus();
 
     useImperativeHandle(ref, () => ({
-      focus: (index = value.length) => focusBox(index),
+      focus: () => focusBox(value.length),
     }));
 
     const handleChange = (index, text) => {
@@ -48,6 +48,7 @@ const CodeInput = React.forwardRef(
 
     const handleKeyDown = (index, event) => {
       if (event.key === "Backspace") {
+        if (readOnly) return;
         event.preventDefault();
         if (value[index]) {
           onChange(value.slice(0, index) + value.slice(index + 1));
@@ -68,6 +69,7 @@ const CodeInput = React.forwardRef(
       const digits = onlyDigits(event.clipboardData.getData("text")).slice(0, CODE_LENGTH);
       if (!digits) return;
       event.preventDefault();
+      if (readOnly) return;
       onChange(digits);
       focusBox(digits.length);
     };
@@ -87,6 +89,7 @@ const CodeInput = React.forwardRef(
             aria-label={`Digit ${index + 1}`}
             aria-invalid={invalid || undefined}
             disabled={disabled}
+            readOnly={readOnly}
             value={value[index] ?? ""}
             onChange={(event) => handleChange(index, event.target.value)}
             onKeyDown={(event) => handleKeyDown(index, event)}

@@ -116,7 +116,9 @@ const CodeEntry = ({ check, codeRef, resendRef, onResend }) => (
       ref={codeRef}
       value={check.code}
       invalid={Boolean(check.error)}
-      disabled={check.busy || check.locked}
+      // Read-only, not disabled, while checking: a disabled box drops focus.
+      readOnly={check.busy}
+      disabled={check.locked}
       onChange={(next) => {
         check.setCode(next);
         if (check.error && next.length < CODE_LENGTH) check.setError("");
@@ -201,6 +203,9 @@ const ChangePhoneFlow = ({ currentPhone, email, onClose, onDone }) => {
   const [emailSent, setEmailSent] = useState(false);
   const [entry, setEntry] = useState(""); // national digits
   const [busy, setBusy] = useState(false);
+  // Bumped to move focus to the code boxes after they are emptied and
+  // re-enabled ("Try again", "Resend code"), once that render is done.
+  const [codeFocus, setCodeFocus] = useState(0);
 
   const target = `0${entry}`;
   const current = useCodeCheck(currentPhone);
@@ -218,6 +223,10 @@ const ChangePhoneFlow = ({ currentPhone, email, onClose, onDone }) => {
     else primaryRef.current?.focus();
   }, [stage]);
 
+  useEffect(() => {
+    if (codeFocus) codeRef.current?.focus();
+  }, [codeFocus]);
+
   const validateEntry = () => {
     if (!entry) return "Enter the new phone number.";
     const problem = getPhoneError(target);
@@ -233,10 +242,8 @@ const ChangePhoneFlow = ({ currentPhone, email, onClose, onDone }) => {
     else setStageError(SEND_FAILED);
   };
 
-  // send() and clear() empty the boxes, so focus the first one: this
-  // render's value still holds the old code.
   const resend = async (check) => {
-    if (await check.send()) codeRef.current?.focus(0);
+    if (await check.send()) setCodeFocus((n) => n + 1);
     else check.setError(SEND_FAILED);
   };
 
@@ -244,7 +251,7 @@ const ChangePhoneFlow = ({ currentPhone, email, onClose, onDone }) => {
   const handleCode = async (check, onVerified) => {
     if (check.wrongCode && !check.locked) {
       check.clear();
-      codeRef.current?.focus(0);
+      setCodeFocus((n) => n + 1);
       return;
     }
     if (await check.verify()) onVerified();
