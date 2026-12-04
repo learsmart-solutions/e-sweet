@@ -5,6 +5,7 @@ import {
   WHATSAPP_CONTACT_LABEL,
   whatsappLink,
 } from "../../lib/whatsapp";
+import { SOCIAL_LINKS } from "../../lib/site";
 
 const InstagramIcon = () => (
   <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" aria-hidden="true">
@@ -63,21 +64,22 @@ const XIcon = () => (
 
 const whatsappHref = whatsappLink();
 
+// Accounts without a link in lib/site.js are left out rather than shown as
+// dead "#" links.
 const socials = [
-  { label: "Instagram", href: "#", Icon: InstagramIcon },
-  ...(whatsappHref
-    ? [
-        {
-          label: `${WHATSAPP_CONTACT_LABEL} on WhatsApp`,
-          href: whatsappHref,
-          Icon: WhatsAppIcon,
-          external: true,
-        },
-      ]
-    : []),
-  { label: "TikTok", href: "#", Icon: TikTokIcon },
-  { label: "X", href: "#", Icon: XIcon },
-];
+  {
+    label: "e'sweet on Instagram",
+    href: SOCIAL_LINKS.instagram,
+    Icon: InstagramIcon,
+  },
+  {
+    label: `${WHATSAPP_CONTACT_LABEL} on WhatsApp`,
+    href: whatsappHref,
+    Icon: WhatsAppIcon,
+  },
+  { label: "e'sweet on TikTok", href: SOCIAL_LINKS.tiktok, Icon: TikTokIcon },
+  { label: "e'sweet on X", href: SOCIAL_LINKS.x, Icon: XIcon },
+].filter(({ href }) => href);
 
 const Footer = () => (
   <footer className="bg-ink px-5 py-10 text-cream sm:px-8 md:py-12 lg:px-16">
@@ -113,13 +115,14 @@ const Footer = () => (
         </nav>
 
         <div className="flex items-center gap-2.5">
-          {socials.map(({ label, href, Icon, external }) => (
+          {socials.map(({ label, href, Icon }) => (
             <a
               key={label}
               href={href}
               aria-label={label}
-              target={external ? "_blank" : undefined}
-              rel={external ? "noreferrer" : undefined}
+              title={label}
+              target="_blank"
+              rel="noopener noreferrer"
               className="grid h-9 w-9 place-items-center rounded-full bg-cream/10 text-cream/80 transition-colors hover:bg-tomato hover:text-white"
             >
               <Icon />
