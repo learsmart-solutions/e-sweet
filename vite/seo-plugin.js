@@ -99,8 +99,10 @@ const headTags = () => {
     `<link rel="canonical" href="${url}" />`,
     `<meta name="theme-color" content="${THEME_COLOR}" />`,
 
-    `<link rel="icon" type="image/svg+xml" href="/favicon.svg" />`,
+    // Icons come from the "Logo / Mark" component in Figma.
+    `<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />`,
     `<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />`,
+    `<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />`,
     `<link rel="apple-touch-icon" href="/apple-touch-icon.png" />`,
     `<link rel="manifest" href="/site.webmanifest" />`,
 
