@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { StoreProvider, useStore } from "./context/StoreContext";
 import { navigate, useRoute } from "./lib/router";
 import { savePendingReferral } from "./lib/referrals";
+import { useRouteMeta } from "./lib/seo";
 import HomePage from "./pages/HomePage";
 import MenuPage from "./pages/MenuPage";
 import AuthPage from "./pages/AuthPage";
@@ -56,6 +57,7 @@ const App = () => {
   const homeRoute =
     route === "/" ||
     (!knownRoutes.has(route) && !settingsRoute && inviteCode === null);
+  useRouteMeta(route, homeRoute);
 
   return (
     <StoreProvider>
