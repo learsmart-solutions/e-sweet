@@ -18,16 +18,65 @@
 // /assets/index-abc.js) also gets index.html with a 200. The extension check
 // below only applies if the asset server ever returns a real 404; then
 // missing files stay 404 and only app routes fall back to the app.
+//
+// index.html carries the landing page's title and canonical link. For the
+// other routes, the copy sent to crawlers gets that route's title, share
+// URL and canonical, and personal pages (settings, bag, checkout, login) get
+// noindex, so a crawler that doesn't run JavaScript doesn't read /menu as a
+// copy of the home page. Browsers get the same values from src/lib/seo.js.
+import { SITE_URL, SITEMAP_ROUTES, titleForRoute } from "../src/lib/site.js";
+
+const normalizePath = (pathname) => pathname.replace(/\/+$/, "") || "/";
+
+const withRouteMeta = (response, pathname) => {
+  const path = normalizePath(pathname);
+  const type = response.headers.get("Content-Type") || "";
+  if (path === "/" || !type.includes("text/html")) return response;
+
+  // Invite links (/r/CODE) are shared in chats: keep the landing page's
+  // preview, but don't index them.
+  const invite = path.startsWith("/r/");
+  const indexable = SITEMAP_ROUTES.includes(path);
+  const title = invite ? null : titleForRoute(path);
+  const url = `${SITE_URL}${invite ? "/" : path}`;
+  const setContent = (value) => ({
+    element: (el) => el.setAttribute("content", value),
+  });
+
+  let rewriter = new HTMLRewriter()
+    .on('link[rel="canonical"]', {
+      element: (el) => el.setAttribute("href", url),
+    })
+    .on('meta[property="og:url"]', setContent(url))
+    .on(
+      'meta[name="robots"]',
+      setContent(indexable ? "index, follow" : "noindex, follow"),
+    );
+  if (title) {
+    rewriter = rewriter
+      .on("title", { element: (el) => el.setInnerContent(title) })
+      .on('meta[property="og:title"]', setContent(title))
+      .on('meta[name="twitter:title"]', setContent(title));
+  }
+  return rewriter.transform(response);
+};
+
 export default {
   async fetch(request, env) {
-    const response = await env.ASSETS.fetch(request);
-    if (response.status !== 404) return response;
-
     const { pathname } = new URL(request.url);
-    if (/\.[a-z0-9]+$/i.test(pathname)) return response;
+    const isFile = /\.[a-z0-9]+$/i.test(pathname);
+
+    // For an app route the asset server usually answers with index.html
+    // and a 200 already, so the route's tags are set here too.
+    const response = await env.ASSETS.fetch(request);
+    if (response.status !== 404) {
+      return isFile ? response : withRouteMeta(response, pathname);
+    }
+    if (isFile) return response;
 
     // "/" rather than "/index.html": the asset server redirects
     // /index.html to /.
-    return env.ASSETS.fetch(new URL("/", request.url));
+    const app = await env.ASSETS.fetch(new URL("/", request.url));
+    return withRouteMeta(app, pathname);
   },
 };
