@@ -75,7 +75,7 @@ const HungryYet = () => {
           {...scrollIn(reduceMotion, hungryLine(0.3))}
           className="mt-3 text-[clamp(0.95rem,1.4vw,1.15rem)] text-ink/70 sm:mt-4"
         >
-          Your order can be ready in about 15 minutes.
+          Your order can be ready in about 25 minutes.
         </motion.p>
 
         <motion.a

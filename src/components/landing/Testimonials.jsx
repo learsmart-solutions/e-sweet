@@ -21,8 +21,10 @@ const testimonials = [
 
 const TestimonialStack = () => {
   const deckRef = useRef(null);
-  const { order, step, setHovering, setKeyboardFocus, reduceMotion } =
-    useDeckShuffle(testimonials.length, deckRef);
+  const { order, step, setKeyboardFocus, reduceMotion } = useDeckShuffle(
+    testimonials.length,
+    deckRef,
+  );
 
   const handleKeyDown = (event) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -36,16 +38,7 @@ const TestimonialStack = () => {
       <div
         ref={deckRef}
         className="relative mx-auto h-[340px] w-full max-w-[430px] cursor-pointer rounded-[26px] outline-none focus-visible:ring-2 focus-visible:ring-gold/70 focus-visible:ring-offset-4 focus-visible:ring-offset-tomato sm:h-[370px]"
-        // Phones send pointerenter on tap but pointerleave only when you tap
-        // somewhere else, so only a real mouse counts as hovering. Touch users
-        // stop the deck by tapping it (see `step`). A click or tap also
-        // focuses the deck, so only keyboard focus counts as focus here.
-        onPointerEnter={(event) =>
-          event.pointerType === "mouse" && setHovering(true)
-        }
-        onPointerLeave={(event) =>
-          event.pointerType === "mouse" && setHovering(false)
-        }
+        // A click or tap also focuses the deck, so only keyboard focus pauses it.
         onFocus={(event) =>
           setKeyboardFocus(event.currentTarget.matches(":focus-visible"))
         }
@@ -53,7 +46,7 @@ const TestimonialStack = () => {
         onClick={step}
         onKeyDown={handleKeyDown}
         role="group"
-        aria-label="Customer reviews. They change every few seconds until you tap or press Enter, which shows the next one."
+        aria-label="Customer reviews. They change every few seconds; tap or press Enter to see the next one. They hold still while this has keyboard focus."
         tabIndex={0}
       >
         {testimonials.map((testimonial, index) => {

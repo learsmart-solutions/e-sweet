@@ -4,10 +4,10 @@ import Reveal from "./Reveal";
 import { Link } from "../../lib/router";
 
 const stats = [
-  { value: 40, suffix: " ft", label: "of kitchen, steel walls and all" },
-  { value: 30, suffix: "+", label: "dishes cooked fresh every day" },
-  { value: 15, suffix: " min", label: "average take-out pickup" },
-  { value: 4.8, decimals: 1, suffix: "★", label: "from 2,000+ happy eaters" },
+  { value: 20, suffix: " ft", label: "of kitchen, steel walls and all" },
+  { value: 10, suffix: "+", label: "dishes cooked fresh every day" },
+  { value: 25, suffix: " min", label: "average take-out pickup" },
+  { value: 4.8, decimals: 1, suffix: "★", label: "from 50+ happy eaters" },
 ];
 
 const Story = () => (
