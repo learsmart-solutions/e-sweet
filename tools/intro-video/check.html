@@ -1,0 +1,8 @@
+<!doctype html><body style="margin:0;background:#111;color:#fff;font:12px sans-serif">
+<video id=v muted style="display:none"></video><div id=g style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px"></div>
+<script>
+const v=document.getElementById('v'),g=document.getElementById('g');
+window.sheet=async(t0,t1,n)=>{g.innerHTML='';for(let i=0;i<n;i++){const t=t0+(t1-t0)*i/(n-1);v.currentTime=t;await new Promise(r=>v.onseeked=r);
+const c=document.createElement('canvas');c.width=480;c.height=480*v.videoHeight/v.videoWidth;c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+const d=document.createElement('div');d.append(c,document.createTextNode(t.toFixed(2)+'s'));c.style.width='100%';g.append(d);}return v.duration+' '+v.videoWidth+'x'+v.videoHeight};
+</script>
