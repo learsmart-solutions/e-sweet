@@ -15,18 +15,26 @@ const onSlowOrMeteredConnection = () => {
   return ["slow-2g", "2g"].includes(connection.effectiveType);
 };
 
-// Plays once per browser session. Never with reduced motion or on data
-// saver / 2G, and not when the visitor followed a link to a section of the
-// page ("/#home", "/#story", ...), so they land where the link points.
-export const shouldPlayIntro = () => {
-  if (typeof window === "undefined") return false;
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return false;
-  if (onSlowOrMeteredConnection()) return false;
-  if (window.location.hash) return false;
+// Why the intro is skipped on this visit, or null if it plays. Plays once per
+// browser session. Never with reduced motion or on data saver / 2G, and not
+// when the visitor followed a link to a section of the page ("/#home",
+// "/#story", ...), so they land where the link points.
+export const introSkipReason = () => {
+  if (typeof window === "undefined") return "no window";
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return "reduced motion is on";
+  if (onSlowOrMeteredConnection()) return "data saver or a 2G connection";
+  if (window.location.hash) return "link to a section";
   try {
-    if (window.sessionStorage.getItem(INTRO_SEEN_KEY)) return false;
+    if (window.sessionStorage.getItem(INTRO_SEEN_KEY)) return "already seen this session";
   } catch {
     // Storage blocked: just play it.
   }
-  return true;
+  return null;
 };
+
+// ?intro-debug always plays it (and the overlay logs what the rules above
+// would have decided), so it can be retried on a phone by reloading.
+export const shouldPlayIntro = () =>
+  (typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).has("intro-debug")) ||
+  introSkipReason() === null;

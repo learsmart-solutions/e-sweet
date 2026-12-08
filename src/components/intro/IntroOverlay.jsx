@@ -9,6 +9,7 @@ import {
   makeParticles,
   tintSprites,
 } from "./introSmoke";
+import { introSkipReason } from "./introPolicy";
 
 // Time of day by the visitor's clock: day 6am–5pm, evening 5pm–7pm, night otherwise.
 const timeOfDay = (date = new Date()) => {
@@ -93,6 +94,31 @@ const loadImage = (src) =>
 // sign and kitchen smoke rises over everything (video), then the smoke lifts
 // off the real page (canvas). `onReveal` fires when the page starts showing
 // through, `onDone` when the overlay can be removed.
+// Diagnostics for real phones: open the page with ?intro-debug and the intro
+// writes what happens (device, download, playback, why it stopped) into a
+// box on screen that stays after the intro, so it can be screenshotted.
+const DEBUG =
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("intro-debug");
+const debugLog = (() => {
+  if (!DEBUG) return () => {};
+  const t0 = performance.now();
+  let box = null;
+  return (message) => {
+    if (!box) {
+      box = document.createElement("pre");
+      box.setAttribute("aria-hidden", "true");
+      box.style.cssText =
+        "position:fixed;left:8px;right:8px;top:8px;z-index:2147483647;max-height:45vh;overflow:auto;" +
+        "margin:0;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,.82);color:#9cf59c;" +
+        "font:11px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all";
+      document.body.append(box);
+    }
+    box.textContent += `${((performance.now() - t0) / 1000).toFixed(2)}s  ${message}\n`;
+    box.scrollTop = box.scrollHeight;
+  };
+})();
+
 const IntroOverlay = ({ onReveal, onDone }) => {
   const [video] = useState(pickVideo);
   const box = useCoverBox(video.portrait);
@@ -165,6 +191,7 @@ const IntroOverlay = ({ onReveal, onDone }) => {
 
     const finish = () => {
       if (finished) return;
+      debugLog("intro finished, page shown");
       finished = true;
       phase = "done";
       cancelAnimationFrame(frame);
@@ -173,8 +200,9 @@ const IntroOverlay = ({ onReveal, onDone }) => {
     };
 
     // No video (slow network, autoplay refused) or Skip: fade the overlay out.
-    const fadeOut = () => {
+    const fadeOut = (reason = "skip") => {
       if (phase === "done" || finished) return;
+      debugLog(`FADE OUT: ${reason}`);
       phase = "done";
       download.abort();
       reveal();
@@ -215,9 +243,10 @@ const IntroOverlay = ({ onReveal, onDone }) => {
 
     const startSmoke = (at) => {
       if (!smoke) {
-        fadeOut();
+        fadeOut("smoke images not loaded at the hand-over");
         return;
       }
+      debugLog(`hand-over to live smoke at ${at.toFixed(2)}s of video`);
       phase = "smoke";
       smokeFrom = Math.max(at, HANDOVER);
       smokeStart = performance.now();
@@ -239,18 +268,23 @@ const IntroOverlay = ({ onReveal, onDone }) => {
       } else if (phase === "video" && !ready) {
         // Still downloading: the poster (first frame) shows meanwhile.
         loadingSince ??= performance.now();
-        if (performance.now() - loadingSince > LOAD_BUDGET_MS) fadeOut();
+        if (performance.now() - loadingSince > LOAD_BUDGET_MS) {
+          fadeOut(`download not finished within ${LOAD_BUDGET_MS / 1000}s`);
+        }
       } else if (phase === "video") {
         const t = videoEl.currentTime;
         if (t >= HANDOVER || videoEl.ended) {
           startSmoke(t);
         } else if (t !== lastTime) {
+          if (lastTime < 0) debugLog(`video is moving (t=${t.toFixed(2)}s)`);
           lastTime = t;
           lastProgressAt = performance.now();
           paintHeadline(t);
         } else if (performance.now() - lastProgressAt > (t > 0 ? 1500 : 2500)) {
           // Playback refused or stuck: don't hold the visitor up.
-          fadeOut();
+          fadeOut(
+            `video stuck at t=${t.toFixed(2)}s (paused=${videoEl.paused}, readyState=${videoEl.readyState}, error=${videoEl.error ? videoEl.error.code : "none"})`,
+          );
         }
       } else if (phase === "smoke") {
         const t = smokeFrom + (performance.now() - smokeStart) / 1000;
@@ -263,9 +297,31 @@ const IntroOverlay = ({ onReveal, onDone }) => {
       if (phase !== "done") frame = requestAnimationFrame(tick);
     };
 
-    // React doesn't reliably set the `muted` attribute, and autoplay needs it.
+    // React sets `muted` / `playsInline` as properties only, and some iOS
+    // versions check the attributes before letting a video autoplay inline,
+    // so set both forms.
     videoEl.muted = true;
     videoEl.defaultMuted = true;
+    videoEl.setAttribute("muted", "");
+    videoEl.setAttribute("playsinline", "");
+    videoEl.setAttribute("webkit-playsinline", "");
+
+    if (DEBUG) {
+      const c = navigator.connection;
+      debugLog(navigator.userAgent);
+      debugLog(
+        `screen ${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio}x · net ${c ? `${c.effectiveType}${c.saveData ? " saveData" : ""}` : "n/a"} · mp4 ${document.createElement("video").canPlayType('video/mp4; codecs="avc1.640028"') || "no"}`,
+      );
+      debugLog(`video ${video.src}`);
+      debugLog(`normal rules: ${introSkipReason() ? `would SKIP (${introSkipReason()})` : "would play"}`);
+      ["loadedmetadata", "canplay", "playing", "waiting", "stalled", "pause", "error"].forEach((name) =>
+        videoEl.addEventListener(name, () =>
+          debugLog(`<video> ${name}${name === "error" && videoEl.error ? ` code ${videoEl.error.code} ${videoEl.error.message || ""}` : ""}`),
+        ),
+      );
+    }
+    const fetchStart = performance.now();
+    debugLog("download started");
 
     // Download the whole video, then play it from memory. Streaming it
     // stuttered on mobile data (a ~1.6 Mbps link can't keep up with even a
@@ -275,10 +331,14 @@ const IntroOverlay = ({ onReveal, onDone }) => {
     // Range requests there. Too slow, or failed: fade to the page instead.
     fetch(video.src, { signal: download.signal, priority: "high" })
       .then((response) => {
+        debugLog(`response ${response.status} ${response.headers.get("Content-Type")}`);
         if (!response.ok) throw new Error(`video ${response.status}`);
         return response.blob();
       })
       .then((blob) => {
+        debugLog(
+          `downloaded ${Math.round(blob.size / 1024)} KB in ${((performance.now() - fetchStart) / 1000).toFixed(1)}s (type "${blob.type}")`,
+        );
         if (phase !== "video") return;
         blobUrl = URL.createObjectURL(blob);
         videoEl.src = blobUrl;
@@ -286,8 +346,8 @@ const IntroOverlay = ({ onReveal, onDone }) => {
         loadSmoke();
         play();
       })
-      .catch(() => {
-        if (!download.signal.aborted) fadeOut();
+      .catch((error) => {
+        if (!download.signal.aborted) fadeOut(`download failed: ${error?.message || error}`);
       });
 
     // A page opened in a background tab starts the intro when it's first shown;
@@ -296,11 +356,16 @@ const IntroOverlay = ({ onReveal, onDone }) => {
       if (phase !== "video" || !ready) return;
       if (document.hidden) return;
       lastProgressAt = performance.now();
+      debugLog("play() called");
       const playing = videoEl.play();
-      if (playing?.catch) {
-        playing.catch(() => {
-          if (!document.hidden) fadeOut();
-        });
+      if (playing?.then) {
+        playing.then(
+          () => debugLog("play() accepted"),
+          (error) => {
+            debugLog(`play() refused: ${error?.name} ${error?.message || ""}`);
+            if (!document.hidden) fadeOut(`play() refused (${error?.name})`);
+          },
+        );
       }
     }
     const onVisible = () => {
@@ -311,7 +376,7 @@ const IntroOverlay = ({ onReveal, onDone }) => {
     frame = requestAnimationFrame(tick);
 
     const onKey = (event) => {
-      if (event.key === "Escape") fadeOut();
+      if (event.key === "Escape") fadeOut("Escape key");
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", sizeCanvas);
@@ -374,7 +439,7 @@ const IntroOverlay = ({ onReveal, onDone }) => {
 
       <button
         type="button"
-        onClick={() => skipRef.current()}
+        onClick={() => skipRef.current("Skip button")}
         className="absolute bottom-5 right-5 z-10 rounded-full border border-white/25 bg-black/30 px-4 py-2 font-display text-[11px] font-semibold uppercase tracking-[0.22em] text-cream/90 backdrop-blur-sm transition-colors hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold sm:bottom-7 sm:right-8"
       >
         Skip intro
