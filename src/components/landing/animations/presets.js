@@ -92,14 +92,6 @@ export const deckCard = (position, reduceMotion) => ({
     : { type: "spring", stiffness: 220, damping: 26, mass: 0.8 },
 });
 
-// Hero: the "Good food lives in this box." copy fades up once the container
-// has landed.
-export const heroIntroCopy = {
-  initial: { opacity: 0, y: 24 },
-  animate: { opacity: 1, y: 0 },
-  transition: { delay: 2.4, duration: 0.85, ease: EASE_SOFT },
-};
-
 // Dish rail: the "log in" / "open the menu" toast.
 export const toastPop = {
   initial: { opacity: 0, y: 16 },

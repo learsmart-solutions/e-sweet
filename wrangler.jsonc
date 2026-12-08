@@ -11,7 +11,8 @@
   "name": "e-sweet",
   "compatibility_date": "2026-11-12",
   // Runs only for requests that don't match a file and aren't a browser
-  // page load (e.g. WhatsApp/Google crawlers); see worker/index.js.
+  // page load (e.g. WhatsApp/Google crawlers, and the intro videos under
+  // /intro-stream/); see worker/index.js.
   "main": "./worker/index.js",
   "assets": {
     // Vite's build output.
@@ -19,7 +20,17 @@
     "binding": "ASSETS",
     // The app has its own router (/menu, /settings/orders, /r/CODE, …), so
     // a browser opening any path that isn't a file gets index.html.
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    // Serve files at their exact path. The default ("auto-trailing-slash")
+    // redirects /name.html to /name, and Google Search Console needs
+    // /google1c3afb683ca66fb1.html itself to answer 200.
+    //
+    // Don't add `run_worker_first` here: with it set (even just for
+    // "/intro/*"), crawler requests for app routes are answered with plain
+    // index.html and never reach the Worker, so /menu loses its title and
+    // personal pages lose noindex. The intro videos get their Range support
+    // through /intro-stream/ instead (see worker/index.js).
+    "html_handling": "none"
   },
   // Settings for Worker Previews. Required by `wrangler preview`, even when
   // empty. The only binding is ASSETS (above), which previews get
