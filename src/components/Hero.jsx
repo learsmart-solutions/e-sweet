@@ -5,11 +5,22 @@ import IntroOverlay from "./intro/IntroOverlay";
 
 const INTRO_SEEN_KEY = "esweet-intro-seen";
 
-// The intro plays once per browser session, never with reduced motion, and not
-// when the visitor came straight to "/#home" from another page.
+// Data saver on, or a 3G-or-slower connection (browsers that report it):
+// skip the 3–6 MB video rather than make the visitor wait for it.
+const onSlowOrMeteredConnection = () => {
+  const connection = navigator.connection;
+  if (!connection) return false;
+  if (connection.saveData) return true;
+  return ["slow-2g", "2g", "3g"].includes(connection.effectiveType);
+};
+
+// The intro plays once per browser session, never with reduced motion or on
+// data saver / slow connections, and not when the visitor came straight to
+// "/#home" from another page.
 const shouldPlayIntro = () => {
   if (typeof window === "undefined") return false;
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return false;
+  if (onSlowOrMeteredConnection()) return false;
   if (window.location.hash === "#home") return false;
   try {
     if (window.sessionStorage.getItem(INTRO_SEEN_KEY)) return false;

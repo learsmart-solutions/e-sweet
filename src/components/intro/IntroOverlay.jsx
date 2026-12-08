@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   END,
   HANDOVER,
@@ -17,19 +18,30 @@ const timeOfDay = (date = new Date()) => {
   return "night";
 };
 
+// Where the videos are fetched from. On Cloudflare, /intro-stream/ goes
+// through the Worker, which answers Range requests with 206 slices: Safari
+// and every iOS browser need those to play a <video>, and the static-asset
+// handler only ever sends the whole file (worker/index.js, range.js). The
+// Vite dev server has no Worker, so dev reads /intro/ directly.
+// VITE_INTRO_VIDEO_BASE overrides both, e.g. to serve the videos from an
+// R2 bucket later ("https://media.example.com/intro/").
+const VIDEO_BASE =
+  import.meta.env.VITE_INTRO_VIDEO_BASE ||
+  (import.meta.env.DEV ? "/intro/" : "/intro-stream/");
+
 // Portrait screens get the portrait cut; big landscape screens (2400+ device
-// pixels wide) get 4K unless the visitor has data saver on.
+// pixels wide) get 4K. (Hero skips the intro altogether on data saver and
+// slow connections.)
 const pickVideo = () => {
   const tod = timeOfDay();
   const w = window.innerWidth;
   const h = window.innerHeight;
   const portrait = h > w;
   const dpr = window.devicePixelRatio || 1;
-  const saveData = navigator.connection?.saveData;
-  const size = portrait ? "portrait" : !saveData && w * dpr >= 2400 ? "2160" : "1080";
+  const size = portrait ? "portrait" : w * dpr >= 2400 ? "2160" : "1080";
   return {
     portrait,
-    src: `/intro/intro-${tod}-${size}.mp4`,
+    src: `${VIDEO_BASE}intro-${tod}-${size}.mp4`,
     poster: `/intro/intro-${tod}-${portrait ? "portrait-" : ""}poster.jpg`,
   };
 };
@@ -87,13 +99,20 @@ const IntroOverlay = ({ onReveal, onDone }) => {
   // Set by the effect below; lets the Skip button end the intro.
   const skipRef = useRef(() => {});
 
-  // Keep the page still while the intro plays.
+  // Keep the page still while the intro plays, and out of reach of the
+  // keyboard and screen readers: the overlay is portalled outside #root, so
+  // making #root inert leaves only the intro (and its Skip button) usable.
+  // Focus moves to the intro so Tab lands on Skip.
   useEffect(() => {
     const { style } = document.documentElement;
     const previous = style.overflow;
     style.overflow = "hidden";
+    const app = document.getElementById("root");
+    if (app) app.inert = true;
+    rootRef.current?.focus({ preventScroll: true });
     return () => {
       style.overflow = previous;
+      if (app) app.inert = false;
     };
   }, []);
 
@@ -114,6 +133,7 @@ const IntroOverlay = ({ onReveal, onDone }) => {
     let lastProgressAt = performance.now();
     let revealed = false;
     let finished = false;
+    let fadeTimer = 0;
 
     Promise.all(PUFF_SOURCES.map(loadImage))
       .then((sprites) => {
@@ -144,7 +164,7 @@ const IntroOverlay = ({ onReveal, onDone }) => {
       root.style.transition = "opacity 450ms ease";
       root.style.opacity = "0";
       root.style.pointerEvents = "none";
-      window.setTimeout(finish, 460);
+      fadeTimer = window.setTimeout(finish, 460);
     };
     skipRef.current = fadeOut;
 
@@ -252,17 +272,21 @@ const IntroOverlay = ({ onReveal, onDone }) => {
 
     return () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(fadeTimer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", sizeCanvas);
     };
   }, [video.portrait]);
 
-  return (
+  return createPortal(
     <div
       ref={rootRef}
-      className="fixed inset-0 z-[60] overflow-hidden bg-[#120b18]"
-      role="presentation"
+      className="fixed inset-0 z-[60] overflow-hidden bg-[#120b18] outline-none"
+      role="dialog"
+      aria-modal="true"
+      aria-label="e'sweet intro"
+      tabIndex={-1}
     >
       <div
         className="absolute"
@@ -307,7 +331,8 @@ const IntroOverlay = ({ onReveal, onDone }) => {
       >
         Skip intro
       </button>
-    </div>
+    </div>,
+    document.body,
   );
 };
 
