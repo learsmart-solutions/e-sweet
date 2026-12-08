@@ -512,9 +512,9 @@ window.exportSprites = async (size = 256) => {
   }
   return out;
 };
-window.exportPoster = async (name, t = 0) => {
+window.exportPoster = async (name, t = 0, quality = .72) => {
   draw(t);
-  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', .86));
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', quality));
   return (await fetch('/upload/' + name, { method: 'POST', body: blob })).text();
 };
 </script>

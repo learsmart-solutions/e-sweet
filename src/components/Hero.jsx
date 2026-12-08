@@ -2,33 +2,7 @@ import React, { memo, useCallback, useEffect, useState } from "react";
 import { animate, useMotionValue } from "framer-motion";
 import BrandHero from "./BrandHero";
 import IntroOverlay from "./intro/IntroOverlay";
-
-const INTRO_SEEN_KEY = "esweet-intro-seen";
-
-// Data saver on, or a 3G-or-slower connection (browsers that report it):
-// skip the 3–6 MB video rather than make the visitor wait for it.
-const onSlowOrMeteredConnection = () => {
-  const connection = navigator.connection;
-  if (!connection) return false;
-  if (connection.saveData) return true;
-  return ["slow-2g", "2g", "3g"].includes(connection.effectiveType);
-};
-
-// The intro plays once per browser session, never with reduced motion or on
-// data saver / slow connections, and not when the visitor came straight to
-// "/#home" from another page.
-const shouldPlayIntro = () => {
-  if (typeof window === "undefined") return false;
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return false;
-  if (onSlowOrMeteredConnection()) return false;
-  if (window.location.hash === "#home") return false;
-  try {
-    if (window.sessionStorage.getItem(INTRO_SEEN_KEY)) return false;
-  } catch {
-    // Storage blocked: just play it.
-  }
-  return true;
-};
+import { INTRO_SEEN_KEY } from "./intro/introPolicy";
 
 // Target for the nav's Home link (`#home`).
 const HomeAnchor = () => (
@@ -39,26 +13,36 @@ const HomeAnchor = () => (
   />
 );
 
-// Home from another page loads "/#home". The browser looks for the anchor
-// before React has rendered it, so it can't scroll there by itself; jump to
-// it once the hero is on the page.
-const useScrollToHomeOnLoad = () => {
+// Links from other pages load "/#home", "/#story", "/#how" and so on. The
+// browser looks for the anchor before React has rendered it, so it can't
+// scroll there by itself; jump to it once the page is rendered. (With a
+// hash in the URL there's no intro, so the sections are already there.)
+const useScrollToHashOnLoad = () => {
   useEffect(() => {
-    if (window.location.hash !== "#home") return undefined;
+    // A broken escape (e.g. "/#%" or "/#%E0%A4") makes decodeURIComponent
+    // throw; with no error boundary that would blank the whole page, so
+    // fall back to the raw hash.
+    let id = window.location.hash.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      // Not a valid escape: use it as it is.
+    }
+    if (!id) return undefined;
     const frame = requestAnimationFrame(() => {
-      document.getElementById("home")?.scrollIntoView({ behavior: "instant" });
+      document.getElementById(id)?.scrollIntoView({ behavior: "instant" });
     });
     return () => cancelAnimationFrame(frame);
   }, []);
 };
 
-const Hero = ({ onNavChange }) => {
-  const [playIntro] = useState(shouldPlayIntro);
+// `playIntro` is decided once by HomePage (intro/introPolicy.js).
+const Hero = ({ playIntro = false, onNavChange }) => {
   const [introDone, setIntroDone] = useState(!playIntro);
   const reveal = useMotionValue(playIntro ? 0 : 1);
   const orbitOpacity = useMotionValue(playIntro ? 0.2 : 0.9);
 
-  useScrollToHomeOnLoad();
+  useScrollToHashOnLoad();
 
   // Without the intro the nav shows straight away.
   useEffect(() => {
