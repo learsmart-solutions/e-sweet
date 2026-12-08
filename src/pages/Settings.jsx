@@ -22,6 +22,7 @@ import OrderHistory from "../components/settings/orders/OrderHistory";
 import MobileOrderDetail from "../components/settings/orders/MobileOrderDetail";
 import ReportOrderDialog from "../components/settings/orders/ReportOrderDialog";
 import ReorderDialog from "../components/settings/orders/ReorderDialog";
+import TrackOrderDialog from "../components/settings/orders/TrackOrderDialog";
 import useOrderHistory, {
   ORDERS_PATH,
 } from "../components/settings/orders/useOrderHistory";
@@ -105,6 +106,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     setDefaultAddress,
     ordersVersion,
     reorderItems,
+    collectOrder,
     notifications,
     updateNotification,
   } = useStore();
@@ -153,6 +155,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     orders,
     orderCode,
     reorderItems,
+    collectOrder,
     showToast,
   });
 
@@ -249,6 +252,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     detailProps: orderHistory.detailProps,
     onSelect: orderHistory.handleSelect,
     onTrack: orderHistory.handleTrack,
+    onCollect: orderHistory.handleCollect,
     onReorder: orderHistory.handleReorder,
   };
 
@@ -313,6 +317,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
         <ActiveOrderCard
           order={activeOrderCard}
           onTrack={orderHistory.handleTrack}
+          onCollect={() => orderHistory.handleCollect(orderHistory.activeOrder)}
         />
       )}
     </>
@@ -426,6 +431,12 @@ const Settings = ({ route = SETTINGS_PATH }) => {
         order={orderHistory.reportOrder}
         onClose={orderHistory.closeReport}
         onSent={orderHistory.handleReportSent}
+      />
+      <TrackOrderDialog
+        open={Boolean(orderHistory.trackingOrder)}
+        order={orderHistory.trackingOrder}
+        onClose={orderHistory.closeTracking}
+        onCollect={orderHistory.handleCollect}
       />
       <ReorderDialog
         open={Boolean(orderHistory.reorderOrder)}
