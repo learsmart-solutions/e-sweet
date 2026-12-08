@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(ROOT, "out");
+const CORE = path.resolve(ROOT, "../../src/components/intro");
 const PORT = Number(process.env.PORT || 5178);
 const types = {
   ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".webp": "image/webp",
@@ -28,8 +29,12 @@ http
       return;
     }
 
-    const file = path.join(ROOT, url === "/" ? "scene.html" : url);
-    if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    // /core/smokeCore.js is the site's own smoke module, shared so the video
+    // and the site's live smoke can't drift apart.
+    const base = url.startsWith("/core/") ? CORE : ROOT;
+    const rel = url.startsWith("/core/") ? url.slice("/core".length) : url;
+    const file = path.join(base, rel === "/" ? "scene.html" : rel);
+    if (!file.startsWith(base) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
       res.statusCode = 404;
       return res.end("not found");
     }

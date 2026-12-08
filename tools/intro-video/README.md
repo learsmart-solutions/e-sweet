@@ -48,8 +48,14 @@ To rebuild the site files after changing the scene:
 | `public/intro/intro-{tod}-poster.jpg` / `-portrait-poster.jpg` | same URLs, `exportPoster(name, 0)`  |                                                       |
 | `src/assets/intro/smoke-puff-{0..5}.webp` | any URL, `exportSprites(256)`                             |                                                       |
 
-The smoke seeds, particle maths and timings are written out twice: in `scene.html`, and in
-`src/components/intro/introSmoke.js`. Change both together, or the hand-over from video to live smoke will jump.
+The smoke (seeds, particle maths, timings) lives in one file, `src/components/intro/smokeCore.js`.
+The site imports it, and `scene.html` loads it from `/core/smokeCore.js` (the server maps that path to it).
+After changing it, re-render the site videos so the hand-over from video to live smoke stays seamless.
+Keep it plain JavaScript with no imports, so the renderer can load it without a build.
+
+On Cloudflare the site plays the videos from `/intro-stream/…`, not `/intro/…`. That path goes through the
+Worker, which answers Range requests with 206 slices so iPhones can play them (`worker/range.js`).
+`VITE_INTRO_VIDEO_BASE` can point the site at another host (e.g. an R2 bucket) instead.
 
 ## Full-length preview cuts
 
