@@ -154,6 +154,11 @@ export const saveOrder = (user, order) => {
   return saved;
 };
 
+// True when the stage shown comes from the clock rather than from what
+// the kitchen reported, so the tracker words it as an estimate.
+export const isOrderStageEstimated = (order, now = Date.now()) =>
+  getOrderStage(order, now) !== getStoredStage(order);
+
 // Stand-in for `POST /orders/:id/collected`: the customer confirms they
 // have their order, which moves it to the last stage. Only an order that
 // is on its way (or ready for pickup) can be collected. Returns the
@@ -172,10 +177,33 @@ export const markOrderCollected = (user, id, now = Date.now()) => {
     ...orders[index],
     status: "collected",
     collectedAt: new Date(now).toISOString(),
+    // Kept so an Undo can put the stored stage back.
+    statusBeforeCollected: orders[index].status ?? "received",
   };
   orders[index] = updated;
   writeAll(orders);
   return updated;
+};
+
+// Undo for markOrderCollected (the toast's Undo after a mistaken tap):
+// puts back the stage the order had before. Returns the order, or null.
+export const undoOrderCollected = (user, id) => {
+  const account = normalizeEmail(user?.email);
+  if (!account || !id) return null;
+  const orders = readAll();
+  const index = orders.findIndex(
+    (order) => order?.id === id && order?.userEmail === account,
+  );
+  if (index === -1 || orders[index].status !== "collected") return null;
+  const restored = {
+    ...orders[index],
+    status: orders[index].statusBeforeCollected || "received",
+  };
+  delete restored.collectedAt;
+  delete restored.statusBeforeCollected;
+  orders[index] = restored;
+  writeAll(orders);
+  return restored;
 };
 
 // Stand-in for the server deleting an account's orders (delete account).

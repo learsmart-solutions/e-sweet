@@ -2,9 +2,10 @@ import React, { useId, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import TrackOrderButton from "./TrackOrderButton";
 import useDialogA11y from "../../../hooks/useDialogA11y";
-import { CheckIcon, CloseIcon } from "./orderIcons";
+import { ChatIcon, CheckIcon, CloseIcon } from "./orderIcons";
 import { buttonVariants } from "../settingsStyles";
 import { getReadyAt } from "../../../lib/orders";
+import { whatsappLink } from "../../../lib/whatsapp";
 import {
   canCollectOrder,
   getActiveSummary,
@@ -16,21 +17,32 @@ import {
 const formatTime = (time) =>
   new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-// One line under the steps saying what happens next.
+// One line under the steps saying what happens next. Until the kitchen
+// reports stages, times are what usually happens, not a promise.
 const getHint = (order, stage) => {
   const pickup = isPickupOrder(order);
   if (stage === "collected") return "Enjoy your meal! Thanks for ordering from e'sweet.";
-  if (stage === "on-the-way") {
-    return pickup
-      ? "Your order is ready at the kitchen. Tap Collected once you have it."
-      : "Your rider is on the way. Tap Collected once you have your order.";
-  }
   const readyAt = getReadyAt(order);
-  if (!readyAt) return "";
-  return pickup
-    ? `Ready for pickup around ${formatTime(readyAt)}.`
-    : `Leaving the kitchen around ${formatTime(readyAt)}.`;
+  const usually = readyAt
+    ? pickup
+      ? `Usually ready for pickup around ${formatTime(readyAt)}.`
+      : `Usually leaves the kitchen around ${formatTime(readyAt)}.`
+    : "";
+  if (stage === "on-the-way") {
+    if (!order.stageEstimated) {
+      return pickup
+        ? "Your order is ready at the kitchen. Tap Collected once you have it."
+        : "Your rider is on the way. Tap Collected once you have your order.";
+    }
+    return `${usually} Tap Collected once you have ${
+      pickup ? "it" : "your order"
+    }.`.trim();
+  }
+  return usually;
 };
+
+const trackMessage = (order) =>
+  `Hi e'sweet, I'm checking on my order #${order.id}. Where is it at?`;
 
 // Order history's Track order: the order's progress through Order received
 // → Preparing order → Order on its way (Ready for pickup) → Order collected,
@@ -53,6 +65,7 @@ const TrackOrderPanel = ({ order, onClose, onCollect }) => {
   );
   const finished = stage === "collected";
   const hint = getHint(order, stage);
+  const chatLink = whatsappLink(trackMessage(order));
 
   return (
     <motion.div
@@ -152,7 +165,11 @@ const TrackOrderPanel = ({ order, onClose, onCollect }) => {
                   </p>
                   {current && (
                     <p className="mt-0.5 text-[12px] font-bold uppercase tracking-[0.06em] text-tomato">
-                      {finished ? "Done" : "Now"}
+                      {finished
+                        ? "Done"
+                        : order.stageEstimated
+                          ? "Estimate"
+                          : "Now"}
                     </p>
                   )}
                 </div>
@@ -168,6 +185,19 @@ const TrackOrderPanel = ({ order, onClose, onCollect }) => {
           >
             {hint}
           </p>
+        )}
+
+        {!finished && chatLink && (
+          <a
+            href={chatLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-3 inline-flex items-center gap-2 rounded-full text-[13px] font-bold text-ink underline underline-offset-2 hover:text-tomato focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato"
+          >
+            <ChatIcon size={15} />
+            Questions? Message us on WhatsApp
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
         )}
 
         <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-end">

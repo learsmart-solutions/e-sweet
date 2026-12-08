@@ -107,6 +107,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     ordersVersion,
     reorderItems,
     collectOrder,
+    uncollectOrder,
     notifications,
     updateNotification,
   } = useStore();
@@ -139,7 +140,8 @@ const Settings = ({ route = SETTINGS_PATH }) => {
   const closeConfirm = useCallback(() => setConfirmOpen(false), []);
 
   const showToast = useCallback(
-    (message, tone = "info") => setToast({ message, tone, id: Date.now() }),
+    (message, tone = "info", action = null) =>
+      setToast({ message, tone, action, id: Date.now() }),
     [],
   );
   const clearToast = useCallback(() => setToast(null), []);
@@ -156,6 +158,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     orderCode,
     reorderItems,
     collectOrder,
+    uncollectOrder,
     showToast,
   });
 

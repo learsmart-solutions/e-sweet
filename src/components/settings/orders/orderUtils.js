@@ -132,17 +132,22 @@ export const getActiveSummary = (order) =>
 // Status pills and the active card read `order.isActive` and
 // `order.stage`, which useOrderHistory sets from lib/orders and the
 // current time. Stages: Order received → Preparing order → Order on its way
-// → Order collected. A pickup order is "Ready for pickup" instead of on its
-// way. An in-progress order past its active window is "Placed": the
-// customer never confirmed they collected it.
+// → Order delivered for delivery orders; pickup orders are "Ready for
+// pickup" and "Order collected" instead. Until the kitchen reports stages,
+// a stage reached by the clock (`order.stageEstimated`) is worded as
+// expected, not done. An in-progress order past its active window is
+// "Placed": the customer never confirmed they got it.
 
 export const isPickupOrder = (order) => order?.type === "Pickup";
 
 export const getStage = (order) => order?.stage ?? getOrderStage(order);
 
 // The tracker's steps for this order, in order.
-export const getTrackingSteps = (order) =>
-  ORDER_STAGES.map((stage) => ({
+export const getTrackingSteps = (order) => {
+  const pickup = isPickupOrder(order);
+  const expected =
+    Boolean(order?.stageEstimated) && getStage(order) === "on-the-way";
+  return ORDER_STAGES.map((stage) => ({
     stage,
     label:
       stage === "received"
@@ -150,11 +155,18 @@ export const getTrackingSteps = (order) =>
         : stage === "cooking"
           ? "Preparing order"
           : stage === "on-the-way"
-            ? isPickupOrder(order)
-              ? "Ready for pickup"
-              : "Order on its way"
-            : "Order collected",
+            ? pickup
+              ? expected
+                ? "Expected ready for pickup"
+                : "Ready for pickup"
+              : expected
+                ? "Expected on its way"
+                : "Order on its way"
+            : pickup
+              ? "Order collected"
+              : "Order delivered",
   }));
+};
 
 // On its way (or ready for pickup): the customer can now confirm they've
 // got it, so Track order becomes the green Collected button.
@@ -184,16 +196,25 @@ export const getOrderStatusLabel = (order) => {
     }
     return PILL_LABELS[stage] ?? "Received";
   }
-  if (stage === "collected" || stage === "cancelled") return PILL_LABELS[stage];
+  if (stage === "collected") {
+    return isPickupOrder(order) ? "Collected" : "Delivered";
+  }
+  if (stage === "cancelled") return PILL_LABELS[stage];
   return "Placed";
 };
 
 export const getActiveHeadline = (order) => {
   const stage = getStage(order);
+  const expected = Boolean(order.stageEstimated);
   if (stage === "on-the-way") {
-    return isPickupOrder(order) ? "Ready for pickup" : "On its way to you";
+    if (isPickupOrder(order)) {
+      return expected ? "Should be ready for pickup" : "Ready for pickup";
+    }
+    return expected ? "Should be on its way" : "On its way to you";
   }
-  if (stage === "cooking") return "Preparing your order";
+  if (stage === "cooking") {
+    return expected ? "Should be in the kitchen" : "Preparing your order";
+  }
   return "Order received";
 };
 

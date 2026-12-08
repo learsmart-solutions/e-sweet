@@ -7,7 +7,12 @@ import React, {
 } from "react";
 import { menuItems } from "../data/menu";
 import { createOrderCode } from "../lib/orderCode";
-import { clearOrders, markOrderCollected, saveOrder } from "../lib/orders";
+import {
+  clearOrders,
+  markOrderCollected,
+  saveOrder,
+  undoOrderCollected,
+} from "../lib/orders";
 import { clearFoodPreferences } from "../lib/foodPreferences";
 import { TAKEAWAY_PACK_FEE } from "../lib/pricing";
 import {
@@ -224,6 +229,14 @@ export const StoreProvider = ({ children }) => {
     return updated;
   };
 
+  // Undo for collectOrder, from the "collected" toast.
+  const uncollectOrder = (id) => {
+    if (!user) return null;
+    const restored = undoOrderCollected(user, id);
+    if (restored) setOrdersVersion((value) => value + 1);
+    return restored;
+  };
+
   const addItem = (id) => {
     setCart((current) => ({
       ...current,
@@ -420,6 +433,7 @@ export const StoreProvider = ({ children }) => {
     ordersVersion,
     addOrder,
     collectOrder,
+    uncollectOrder,
     notifications,
     updateNotification,
     addItem,

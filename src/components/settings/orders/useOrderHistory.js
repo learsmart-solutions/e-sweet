@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "../../../lib/router";
 import { sendReport } from "../../../lib/support";
-import { getOrderStage, isOrderActive } from "../../../lib/orders";
+import {
+  getOrderStage,
+  isOrderActive,
+  isOrderStageEstimated,
+} from "../../../lib/orders";
 import useMediaQuery from "../../../hooks/useMediaQuery";
 import { DESKTOP_QUERY } from "../settingsStyles";
 import {
   buildReceiptText,
   canCollectOrder,
   getAvailableItems,
+  isPickupOrder,
 } from "./orderUtils";
 
 export const ORDERS_PATH = "/settings/orders";
@@ -33,6 +38,7 @@ const useOrderHistory = ({
   orderCode = null,
   reorderItems,
   collectOrder,
+  uncollectOrder,
   showToast,
 }) => {
   const now = useNow();
@@ -58,6 +64,7 @@ const useOrderHistory = ({
         return {
           ...current,
           stage: getOrderStage(current, now),
+          stageEstimated: isOrderStageEstimated(current, now),
           isActive: isOrderActive(current, now),
         };
       }),
@@ -121,8 +128,28 @@ const useOrderHistory = ({
 
   const closeTracking = useCallback(() => setTrackingId(null), []);
 
+  // Undo from the "collected" toast, for a mistaken tap: the order goes
+  // back to its active card.
+  const handleUndoCollect = useCallback(
+    (id) => {
+      const restored = uncollectOrder?.(id);
+      if (!restored) {
+        showToast("We couldn't undo that. Try again.", "error");
+        return;
+      }
+      setCollectedIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      showToast(`Order #${id} is back in your active order.`);
+    },
+    [uncollectOrder, showToast],
+  );
+
   // Collected: the customer confirms they've got the order, which moves it
-  // to the last stage. It then leaves the active card for Past orders.
+  // to the last stage. It then leaves the active card for Past orders; the
+  // toast offers Undo for a few seconds.
   const handleCollect = useCallback(
     (order) => {
       if (!canCollectOrder(order)) return;
@@ -132,9 +159,13 @@ const useOrderHistory = ({
         return;
       }
       setCollectedIds((current) => new Set(current).add(order.id));
-      showToast(`Order #${order.id} collected. Enjoy your meal!`, "success");
+      const done = isPickupOrder(order) ? "collected" : "delivered";
+      showToast(`Order #${order.id} ${done}. Enjoy your meal!`, "success", {
+        label: "Undo",
+        onClick: () => handleUndoCollect(order.id),
+      });
     },
-    [collectOrder, showToast],
+    [collectOrder, showToast, handleUndoCollect],
   );
 
   const handleDownload = useCallback(
