@@ -67,6 +67,12 @@ const useCoverBox = (portrait) => {
   return box;
 };
 
+// How long (seconds the page is actually visible) the intro waits for its
+// video to download before giving up and showing the page. The phone cut is
+// ~0.6 MB: about 3 s on a 1.6 Mbps mobile connection, plus the page
+// loading alongside it.
+const LOAD_BUDGET_MS = 8000;
+
 const smoothstep = (x) => {
   const c = Math.min(1, Math.max(0, x));
   return c * c * (3 - 2 * c);
@@ -134,12 +140,20 @@ const IntroOverlay = ({ onReveal, onDone }) => {
     let revealed = false;
     let finished = false;
     let fadeTimer = 0;
+    // The video is downloaded in full before it plays (see below).
+    let ready = false;
+    let loadingSince = null;
+    let blobUrl = null;
+    const download = new AbortController();
 
-    Promise.all(PUFF_SOURCES.map(loadImage))
-      .then((sprites) => {
-        smoke = { W, H, particles, sprites, warm: tintSprites(sprites) };
-      })
-      .catch(() => {});
+    // The smoke images are only needed at the hand-over (2.84 s in), so they
+    // load once the video is in rather than competing with it.
+    const loadSmoke = () =>
+      Promise.all(PUFF_SOURCES.map(loadImage))
+        .then((sprites) => {
+          smoke = { W, H, particles, sprites, warm: tintSprites(sprites) };
+        })
+        .catch(() => {});
 
     const reveal = () => {
       if (revealed) return;
@@ -160,6 +174,7 @@ const IntroOverlay = ({ onReveal, onDone }) => {
     const fadeOut = () => {
       if (phase === "done" || finished) return;
       phase = "done";
+      download.abort();
       reveal();
       root.style.transition = "opacity 450ms ease";
       root.style.opacity = "0";
@@ -215,8 +230,14 @@ const IntroOverlay = ({ onReveal, onDone }) => {
 
     const tick = () => {
       if (phase === "video" && document.hidden) {
-        // Background tab: browsers pause video there, so don't count it as a stall.
+        // Background tab: browsers pause video there, so don't count it as a
+        // stall, and the download budget starts again when it's shown.
         lastProgressAt = performance.now();
+        loadingSince = null;
+      } else if (phase === "video" && !ready) {
+        // Still downloading: the poster (first frame) shows meanwhile.
+        loadingSince ??= performance.now();
+        if (performance.now() - loadingSince > LOAD_BUDGET_MS) fadeOut();
       } else if (phase === "video") {
         const t = videoEl.currentTime;
         if (t >= HANDOVER || videoEl.ended) {
@@ -225,8 +246,8 @@ const IntroOverlay = ({ onReveal, onDone }) => {
           lastTime = t;
           lastProgressAt = performance.now();
           paintHeadline(t);
-        } else if (performance.now() - lastProgressAt > (t > 0 ? 1500 : 4000)) {
-          // Stuck loading or stalled mid-play: don't hold the visitor up.
+        } else if (performance.now() - lastProgressAt > (t > 0 ? 1500 : 2500)) {
+          // Playback refused or stuck: don't hold the visitor up.
           fadeOut();
         }
       } else if (phase === "smoke") {
@@ -244,10 +265,33 @@ const IntroOverlay = ({ onReveal, onDone }) => {
     videoEl.muted = true;
     videoEl.defaultMuted = true;
 
+    // Download the whole video, then play it from memory. Streaming it
+    // stuttered on mobile data (a ~1.6 Mbps link can't keep up with even a
+    // 2.5 Mbps video, so it kept stalling into the fallback); played from
+    // memory it's smooth on any connection that can fetch it within
+    // LOAD_BUDGET_MS. iOS plays blob: URLs too, so this also sidesteps
+    // Range requests there. Too slow, or failed: fade to the page instead.
+    fetch(video.src, { signal: download.signal, priority: "high" })
+      .then((response) => {
+        if (!response.ok) throw new Error(`video ${response.status}`);
+        return response.blob();
+      })
+      .then((blob) => {
+        if (phase !== "video") return;
+        blobUrl = URL.createObjectURL(blob);
+        videoEl.src = blobUrl;
+        ready = true;
+        loadSmoke();
+        play();
+      })
+      .catch(() => {
+        if (!download.signal.aborted) fadeOut();
+      });
+
     // A page opened in a background tab starts the intro when it's first shown;
     // browsers refuse to play video in hidden tabs.
-    const play = () => {
-      if (phase !== "video") return;
+    function play() {
+      if (phase !== "video" || !ready) return;
       if (document.hidden) return;
       lastProgressAt = performance.now();
       const playing = videoEl.play();
@@ -256,7 +300,7 @@ const IntroOverlay = ({ onReveal, onDone }) => {
           if (!document.hidden) fadeOut();
         });
       }
-    };
+    }
     const onVisible = () => {
       if (!document.hidden) play();
     };
@@ -273,11 +317,13 @@ const IntroOverlay = ({ onReveal, onDone }) => {
     return () => {
       cancelAnimationFrame(frame);
       window.clearTimeout(fadeTimer);
+      download.abort();
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", sizeCanvas);
     };
-  }, [video.portrait]);
+  }, [video.portrait, video.src]);
 
   return createPortal(
     <div
@@ -293,15 +339,15 @@ const IntroOverlay = ({ onReveal, onDone }) => {
         style={{ width: box.width, height: box.height, left: box.left, top: box.top }}
         aria-hidden="true"
       >
+        {/* No src here: the effect downloads the file and sets a blob: URL,
+            so the browser doesn't start a second, streaming download. */}
         <video
           ref={videoRef}
           className="absolute inset-0 h-full w-full"
-          src={video.src}
           poster={video.poster}
           muted
-          autoPlay
           playsInline
-          preload="auto"
+          preload="none"
           disablePictureInPicture
           disableRemotePlayback
         />
