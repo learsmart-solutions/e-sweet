@@ -16,7 +16,7 @@ export const BUSINESS_NAME = "e'sweet Container Kitchen";
 
 export const DEFAULT_TITLE = "e'sweet Container Kitchen · Order food in Sango Ota";
 export const DEFAULT_DESCRIPTION =
-  "Smoky jollof, asun rice and soups cooked fresh inside a 40 ft shipping container in Sango Ota, Ogun State. Order take-out online and pick it up hot, or have it delivered.";
+  "Smoky jollof, asun rice and soups cooked fresh inside a 20 ft shipping container in Sango Ota, Ogun State. Order take-out online and pick it up hot, or have it delivered.";
 
 // 1200×630 share card in public/.
 export const SHARE_IMAGE = "/og-image.jpg";

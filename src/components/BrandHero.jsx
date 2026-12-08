@@ -55,7 +55,7 @@ const BrandHero = ({ reveal, orbitOpacity }) => {
         </p>
 
         <p className="mt-4 max-w-[600px] text-[clamp(0.85rem,1.15vw,1.05rem)] leading-[1.6] text-ink/75">
-          Smoky jollof, asun rice and soups cooked fresh inside a 40 ft shipping
+          Smoky jollof, asun rice and soups cooked fresh inside a 20 ft shipping
           container. Order take-out online and pick it up hot, or have it
           brought to your door.
         </p>

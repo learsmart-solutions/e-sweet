@@ -111,7 +111,7 @@ const MenuPage = ({
             <div>
               <div className="inline-flex items-center gap-2 rounded-full bg-cream-light px-3 py-1.5 text-[11px] font-semibold text-ink/55 ring-1 ring-ink/[0.06]">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#25a35a]" />
-                Open now · ready in ~15 min
+                Open now · ready in ~25 min
               </div>
 
               <h1 className="mt-5 max-w-[720px] font-display text-[clamp(2.7rem,5.2vw,4.2rem)] font-black leading-[0.91] tracking-[-0.065em] text-ink">

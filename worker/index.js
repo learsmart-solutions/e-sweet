@@ -25,6 +25,7 @@
 // noindex, so a crawler that doesn't run JavaScript doesn't read /menu as a
 // copy of the home page. Browsers get the same values from src/lib/seo.js.
 import { SITE_URL, SITEMAP_ROUTES, titleForRoute } from "../src/lib/site.js";
+import { withRangeSupport } from "./range.js";
 
 const normalizePath = (pathname) => pathname.replace(/\/+$/, "") || "/";
 
@@ -65,6 +66,34 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     const isFile = /\.[a-z0-9]+$/i.test(pathname);
+
+    // Intro videos with Range support, so iPhones can play them (range.js).
+    // The page asks for /intro-stream/<file>; no such file exists, so the
+    // asset handler passes the request here, and this answers it from the
+    // real /intro/<file> (whole file from the asset handler, sliced here).
+    // Routing them through the Worker with `run_worker_first` instead
+    // would stop crawler requests reaching it (see wrangler.jsonc).
+    if (pathname.startsWith("/intro-stream/")) {
+      const file = pathname.slice("/intro-stream/".length);
+      if (!/^[\w-]+\.mp4$/.test(file)) {
+        return new Response("Not found", { status: 404 });
+      }
+      const headers = new Headers(request.headers);
+      headers.delete("Range");
+      headers.delete("If-Range");
+      const full = await env.ASSETS.fetch(
+        new Request(new URL(`/intro/${file}`, request.url), {
+          method: "GET",
+          headers,
+        }),
+      );
+      // A missing file comes back as the app's index.html with a 200.
+      const type = full.headers.get("Content-Type") || "";
+      if (full.status === 200 && !type.startsWith("video/")) {
+        return new Response("Not found", { status: 404 });
+      }
+      return withRangeSupport(request, full);
+    }
 
     // For an app route the asset server usually answers with index.html
     // and a 200 already, so the route's tags are set here too.

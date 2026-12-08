@@ -4,7 +4,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   useInView,
-  useMotionValueEvent,
   useReducedMotion,
   useScroll,
   useSpring,
@@ -30,26 +29,12 @@ export const useDecodeImages = (sources) => {
 };
 
 // The home page keeps the nav and the WhatsApp button hidden until the hero
-// has played through (Hero reports that through `onNavChange`). With reduced
-// motion there is no hero sequence, so they show straight away.
+// intro has played (Hero reports that through `onNavChange`). With reduced
+// motion there is no intro, so they show straight away.
 export const useHeroChrome = () => {
   const [navVisible, setNavVisible] = useState(false);
   const reduceMotion = useReducedMotion();
   return { showChrome: navVisible || reduceMotion, onNavChange: setNavVisible };
-};
-
-// Calls `onChange(true)` once scroll progress passes `threshold`, and
-// `onChange(false)` when it drops back, without re-rendering on every frame.
-export const useProgressFlag = (progress, threshold, onChange) => {
-  const shownRef = useRef(false);
-
-  useMotionValueEvent(progress, "change", (value) => {
-    const show = value > threshold;
-    if (show !== shownRef.current) {
-      shownRef.current = show;
-      onChange?.(show);
-    }
-  });
 };
 
 // BrandHero: the logo block rises, settles and becomes clickable as the hero
@@ -132,43 +117,48 @@ const SHUFFLE_MS = 4000;
 
 const nextOrder = (order) => [...order.slice(1), order[0]];
 
-// Testimonials: `order` lists card indexes from top to bottom. The deck
-// shuffles itself every SHUFFLE_MS while it is on screen, and every shuffle
-// restarts the timer. Content that moves on its own needs a way to stop it
-// (WCAG 2.2.2), so it holds still while a mouse is over it (`setHovering`) or
-// it has keyboard focus (`setKeyboardFocus`), and never moves on its own with
-// reduced motion. `step` is the visitor's own shuffle (click, tap, Enter or
-// Space): it sends the top card to the back and turns auto-shuffling off for
-// good, since they have taken control.
+// Testimonials: `order` lists card indexes from top to bottom. The deck keeps
+// shuffling itself every SHUFFLE_MS while it is on screen, and every shuffle
+// restarts the timer, so a mouse resting on it or a tap doesn't stop it.
+// `step` is the visitor's own shuffle (click, tap, Enter or Space): it sends
+// the top card to the back straight away and the auto-shuffle carries on from
+// there. Content that moves on its own for more than 5s needs a way to pause
+// it (WCAG 2.2.2): the deck has a pause/play button (`userPaused`,
+// `togglePaused`) for mouse and touch, holds still while it has keyboard
+// focus (`setKeyboardFocus`), and never moves on its own with reduced motion.
 export const useDeckShuffle = (count, deckRef) => {
   const [order, setOrder] = useState(() =>
     Array.from({ length: count }, (_, index) => index),
   );
-  const [hovering, setHovering] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
-  const [userControl, setUserControl] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
   const onScreen = useInView(deckRef, { amount: 0.5 });
   const reduceMotion = useReducedMotion();
 
-  const advance = useCallback(() => {
+  const step = useCallback(() => {
     setOrder((current) => nextOrder(current));
   }, []);
 
-  const step = useCallback(() => {
-    setUserControl(true);
-    advance();
-  }, [advance]);
+  const togglePaused = useCallback(() => {
+    setUserPaused((value) => !value);
+  }, []);
 
-  const paused =
-    userControl || hovering || keyboardFocus || !onScreen || reduceMotion;
+  const paused = userPaused || keyboardFocus || !onScreen || reduceMotion;
 
   useEffect(() => {
     if (paused) return undefined;
-    const timer = window.setTimeout(advance, SHUFFLE_MS);
+    const timer = window.setTimeout(step, SHUFFLE_MS);
     return () => window.clearTimeout(timer);
-  }, [advance, order, paused]);
+  }, [step, order, paused]);
 
-  return { order, step, setHovering, setKeyboardFocus, reduceMotion };
+  return {
+    order,
+    step,
+    setKeyboardFocus,
+    userPaused,
+    togglePaused,
+    reduceMotion,
+  };
 };
 
 // Counts up from 0 to `value`, slowing towards the end, once the number
