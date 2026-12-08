@@ -27,6 +27,7 @@ const OrderHistory = ({
   detailProps,
   onSelect,
   onTrack,
+  onCollect,
   onReorder,
 }) => {
   const desktop = layout === "desktop";
@@ -67,6 +68,7 @@ const OrderHistory = ({
           <OrderActiveCard
             order={activeOrder}
             onTrack={onTrack}
+            onCollect={onCollect}
             onOpen={onSelect}
             selected={desktop && selectedOrder?.id === activeOrder.id}
             desktop={desktop}

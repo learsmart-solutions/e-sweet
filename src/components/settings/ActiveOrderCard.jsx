@@ -1,5 +1,5 @@
 import React from "react";
-import { buttonVariants } from "./settingsStyles";
+import TrackOrderButton from "./orders/TrackOrderButton";
 import truckIcon from "../../assets/icons/settings/truck.svg";
 
 // Red card pinned to the top of Settings while an order is in progress.
@@ -9,13 +9,15 @@ import truckIcon from "../../assets/icons/settings/truck.svg";
 //   headline: "On the way to you",
 //   step: 3,        // current stage, 1-based
 //   totalSteps: 4,  // one bar per stage
+//   collectable: true, // on its way: show the green Collected button
 // }
 //
 // Settings renders this card for the newest order still in its active
-// window (lib/orders isOrderActive). One bar per stage: Received → Cooking
-// → On the way → Delivered. "Track order" messages e'sweet on WhatsApp,
-// the same as on Order history.
-const ActiveOrderCard = ({ order, onTrack }) => {
+// window (lib/orders isOrderActive). One bar per stage: Order received →
+// Preparing order → Order on its way → Order collected. "Track order" opens
+// the tracker and turns into the green Collected button once the order is
+// on its way, the same as on Order history.
+const ActiveOrderCard = ({ order, onTrack, onCollect }) => {
   const totalSteps = order.totalSteps ?? 3;
 
   return (
@@ -59,9 +61,11 @@ const ActiveOrderCard = ({ order, onTrack }) => {
         ))}
       </div>
 
-      <button type="button" onClick={onTrack} className={buttonVariants.ink}>
-        Track order →
-      </button>
+      <TrackOrderButton
+        collectable={Boolean(order.collectable)}
+        onTrack={onTrack}
+        onCollect={onCollect}
+      />
     </section>
   );
 };
