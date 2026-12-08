@@ -129,37 +129,92 @@ export const getActiveSummary = (order) =>
     })
     .join(", ");
 
-// Status pills and the active card read `order.isActive`, which
-// useOrderHistory sets from isOrderActive (lib/orders) and the current time.
-// Stage names follow the design: Received → Cooking → On the way →
-// Delivered. An in-progress order past its active window is "Placed":
-// nothing has confirmed it was delivered.
+// Status pills and the active card read `order.isActive` and
+// `order.stage`, which useOrderHistory sets from lib/orders and the
+// current time. Stages: Order received → Preparing order → Order on its way
+// → Order delivered for delivery orders; pickup orders are "Ready for
+// pickup" and "Order collected" instead. Until the kitchen reports stages,
+// a stage reached by the clock (`order.stageEstimated`) is worded as
+// expected, not done. An in-progress order past its active window is
+// "Placed": the customer never confirmed they got it.
 
-const STAGE_LABELS = {
+export const isPickupOrder = (order) => order?.type === "Pickup";
+
+export const getStage = (order) => order?.stage ?? getOrderStage(order);
+
+// The tracker's steps for this order, in order.
+export const getTrackingSteps = (order) => {
+  const pickup = isPickupOrder(order);
+  const expected =
+    Boolean(order?.stageEstimated) && getStage(order) === "on-the-way";
+  return ORDER_STAGES.map((stage) => ({
+    stage,
+    label:
+      stage === "received"
+        ? "Order received"
+        : stage === "cooking"
+          ? "Preparing order"
+          : stage === "on-the-way"
+            ? pickup
+              ? expected
+                ? "Expected ready for pickup"
+                : "Ready for pickup"
+              : expected
+                ? "Expected on its way"
+                : "Order on its way"
+            : pickup
+              ? "Order collected"
+              : "Order delivered",
+  }));
+};
+
+// On its way (or ready for pickup): the customer can now confirm they've
+// got it, so Track order becomes the green Collected button.
+export const canCollectOrder = (order) =>
+  Boolean(order?.isActive) && getStage(order) === "on-the-way";
+
+const PILL_LABELS = {
   received: "Received",
-  cooking: "Cooking",
-  "on-the-way": "On the way",
-  delivered: "Delivered",
+  cooking: "Preparing",
+  collected: "Collected",
   cancelled: "Cancelled",
 };
 
 export const getOrderStatusTone = (order) => {
   if (order.isActive) return "active";
-  if (getOrderStage(order) === "cancelled") return "cancelled";
+  const stage = getStage(order);
+  if (stage === "cancelled") return "cancelled";
+  // Collected and Placed orders share the quiet past-order pill.
   return "delivered";
 };
 
 export const getOrderStatusLabel = (order) => {
-  const stage = getOrderStage(order);
-  if (order.isActive) return STAGE_LABELS[stage] ?? "Received";
-  if (stage === "delivered" || stage === "cancelled") return STAGE_LABELS[stage];
+  const stage = getStage(order);
+  if (order.isActive) {
+    if (stage === "on-the-way") {
+      return isPickupOrder(order) ? "Ready" : "On its way";
+    }
+    return PILL_LABELS[stage] ?? "Received";
+  }
+  if (stage === "collected") {
+    return isPickupOrder(order) ? "Collected" : "Delivered";
+  }
+  if (stage === "cancelled") return PILL_LABELS[stage];
   return "Placed";
 };
 
 export const getActiveHeadline = (order) => {
-  const stage = getOrderStage(order);
-  if (stage === "on-the-way") return "On the way to you";
-  if (stage === "cooking") return "Cooking your order";
+  const stage = getStage(order);
+  const expected = Boolean(order.stageEstimated);
+  if (stage === "on-the-way") {
+    if (isPickupOrder(order)) {
+      return expected ? "Should be ready for pickup" : "Ready for pickup";
+    }
+    return expected ? "Should be on its way" : "On its way to you";
+  }
+  if (stage === "cooking") {
+    return expected ? "Should be in the kitchen" : "Preparing your order";
+  }
   return "Order received";
 };
 
@@ -167,12 +222,13 @@ export const getActiveHeadline = (order) => {
 // including the current one.
 export const getActiveOrderCard = (order) => {
   if (!order) return null;
-  const index = ORDER_STAGES.indexOf(getOrderStage(order));
+  const index = ORDER_STAGES.indexOf(getStage(order));
   return {
     code: order.id,
     headline: getActiveHeadline(order),
     step: index < 0 ? 1 : index + 1,
     totalSteps: ORDER_STAGES.length,
+    collectable: canCollectOrder(order),
   };
 };
 

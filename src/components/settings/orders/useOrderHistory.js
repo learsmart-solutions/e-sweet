@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "../../../lib/router";
-import { openWhatsApp } from "../../../lib/whatsapp";
 import { sendReport } from "../../../lib/support";
-import { isOrderActive } from "../../../lib/orders";
+import {
+  getOrderStage,
+  isOrderActive,
+  isOrderStageEstimated,
+} from "../../../lib/orders";
 import useMediaQuery from "../../../hooks/useMediaQuery";
 import { DESKTOP_QUERY } from "../settingsStyles";
-import { buildReceiptText, getAvailableItems } from "./orderUtils";
+import {
+  buildReceiptText,
+  canCollectOrder,
+  getAvailableItems,
+  isPickupOrder,
+} from "./orderUtils";
 
 export const ORDERS_PATH = "/settings/orders";
 export const orderPath = (code) => `${ORDERS_PATH}/${encodeURIComponent(code)}`;
@@ -25,18 +33,47 @@ const useNow = (intervalMs = 60 * 1000) => {
 // orders request returned (newest first); `orderCode` is the :code from
 // /settings/orders/:code, which is the selected order. On phone that URL
 // opens the details screen, so the phone's Back button closes it.
-const useOrderHistory = ({ orders = [], orderCode = null, reorderItems, showToast }) => {
+const useOrderHistory = ({
+  orders = [],
+  orderCode = null,
+  reorderItems,
+  collectOrder,
+  uncollectOrder,
+  showToast,
+}) => {
   const now = useNow();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [reportOrder, setReportOrder] = useState(null);
   const [reorderOrder, setReorderOrder] = useState(null);
+  // The order shown in the tracking dialog, by id, so the dialog follows
+  // the order as its stage moves on.
+  const [trackingId, setTrackingId] = useState(null);
+  // Orders the customer marked collected in this visit. Applied straight
+  // away so the button can't be tapped twice while the orders reload.
+  const [collectedIds, setCollectedIds] = useState(() => new Set());
   // True when the details screen was opened from the list in this visit,
   // so closing it can go back in history instead of adding an entry.
   const openedFromListRef = useRef(false);
 
   const decorated = useMemo(
-    () => orders.map((order) => ({ ...order, isActive: isOrderActive(order, now) })),
-    [orders, now],
+    () =>
+      orders.map((order) => {
+        const current = collectedIds.has(order.id)
+          ? { ...order, status: "collected" }
+          : order;
+        return {
+          ...current,
+          stage: getOrderStage(current, now),
+          stageEstimated: isOrderStageEstimated(current, now),
+          isActive: isOrderActive(current, now),
+        };
+      }),
+    [orders, now, collectedIds],
+  );
+
+  const trackingOrder = useMemo(
+    () => decorated.find((order) => order.id === trackingId) ?? null,
+    [decorated, trackingId],
   );
 
   // The newest order still in its active window gets the red card; every
@@ -84,13 +121,52 @@ const useOrderHistory = ({ orders = [], orderCode = null, reorderItems, showToas
     navigate(ORDERS_PATH, { replace: true, scroll: false });
   }, []);
 
+  // Track order opens the tracker for the active order.
   const handleTrack = useCallback(() => {
-    if (!activeOrder) return;
-    const opened = openWhatsApp(
-      `Hey e'sweet, I want to track my order (#${activeOrder.id}).`,
-    );
-    if (!opened) showToast("WhatsApp is unavailable right now.", "error");
-  }, [activeOrder, showToast]);
+    if (activeOrder) setTrackingId(activeOrder.id);
+  }, [activeOrder]);
+
+  const closeTracking = useCallback(() => setTrackingId(null), []);
+
+  // Undo from the "collected" toast, for a mistaken tap: the order goes
+  // back to its active card.
+  const handleUndoCollect = useCallback(
+    (id) => {
+      const restored = uncollectOrder?.(id);
+      if (!restored) {
+        showToast("We couldn't undo that. Try again.", "error");
+        return;
+      }
+      setCollectedIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      showToast(`Order #${id} is back in your active order.`);
+    },
+    [uncollectOrder, showToast],
+  );
+
+  // Collected: the customer confirms they've got the order, which moves it
+  // to the last stage. It then leaves the active card for Past orders; the
+  // toast offers Undo for a few seconds.
+  const handleCollect = useCallback(
+    (order) => {
+      if (!canCollectOrder(order)) return;
+      const updated = collectOrder?.(order.id);
+      if (!updated) {
+        showToast("We couldn't update this order. Try again.", "error");
+        return;
+      }
+      setCollectedIds((current) => new Set(current).add(order.id));
+      const done = isPickupOrder(order) ? "collected" : "delivered";
+      showToast(`Order #${order.id} ${done}. Enjoy your meal!`, "success", {
+        label: "Undo",
+        onClick: () => handleUndoCollect(order.id),
+      });
+    },
+    [collectOrder, showToast, handleUndoCollect],
+  );
 
   const handleDownload = useCallback(
     (order) => {
@@ -220,6 +296,9 @@ const useOrderHistory = ({ orders = [], orderCode = null, reorderItems, showToas
     detailProps,
     handleSelect,
     handleTrack,
+    trackingOrder,
+    closeTracking,
+    handleCollect,
     handleDownload,
     handleShare,
     handleReorder,

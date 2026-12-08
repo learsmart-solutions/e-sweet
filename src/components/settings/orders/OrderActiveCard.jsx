@@ -1,8 +1,7 @@
 import React from "react";
 import OrderStatusPill from "./OrderStatusPill";
 import OrderThumbnail from "./OrderThumbnail";
-import { ArrowRightIcon } from "./orderIcons";
-import { buttonVariants } from "../settingsStyles";
+import TrackOrderButton from "./TrackOrderButton";
 import { formatNaira } from "../../../lib/money";
 import {
   formatActiveDate,
@@ -13,7 +12,8 @@ import {
 // Figma "3 · Order history". Phone: the "Active order" label sits above
 // the card (OrderHistory renders it) and the total sits beside a compact
 // Track order button. Desktop: the label is inside the card and Track order
-// is full width.
+// is full width. Track order opens the tracker; once the order
+// is on its way (or ready for pickup) it is the green Collected button.
 //
 // Tapping the card opens the order's details (receipt, Report). The
 // summary is a button stretched over the card; Track order sits above it
@@ -21,6 +21,7 @@ import {
 const OrderActiveCard = ({
   order,
   onTrack,
+  onCollect,
   onOpen,
   selected = false,
   desktop = false,
@@ -28,16 +29,12 @@ const OrderActiveCard = ({
   const summary = getActiveSummary(order);
 
   const trackButton = (
-    <button
-      type="button"
-      onClick={onTrack}
-      className={`${buttonVariants.ink} relative z-10 gap-2 ${
-        desktop ? "mt-4 w-full" : "shrink-0"
-      }`}
-    >
-      Track order
-      <ArrowRightIcon size={17} />
-    </button>
+    <TrackOrderButton
+      order={order}
+      onTrack={onTrack}
+      onCollect={onCollect}
+      className={`relative z-10 ${desktop ? "mt-4 w-full" : "shrink-0"}`}
+    />
   );
 
   return (
