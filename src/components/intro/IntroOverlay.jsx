@@ -18,11 +18,13 @@ const timeOfDay = (date = new Date()) => {
   return "night";
 };
 
-// Where the videos are fetched from. On Cloudflare, /intro-stream/ goes
-// through the Worker, which answers Range requests with 206 slices: Safari
-// and every iOS browser need those to play a <video>, and the static-asset
-// handler only ever sends the whole file (worker/index.js, range.js). The
-// Vite dev server has no Worker, so dev reads /intro/ directly.
+// Where the videos are fetched from. The overlay downloads the whole file
+// and plays it from a blob: URL (see the effect below), so it doesn't make
+// Range requests itself. /intro-stream/ (the Worker, with 206 Range
+// answers: worker/index.js, range.js) is kept so the files also play when
+// opened directly in a <video> or by URL on Safari/iOS, which need those
+// answers; plain GETs still get the whole file with a 200. The Vite dev
+// server has no Worker, so dev reads /intro/ directly.
 // VITE_INTRO_VIDEO_BASE overrides both, e.g. to serve the videos from an
 // R2 bucket later ("https://media.example.com/intro/").
 const VIDEO_BASE =

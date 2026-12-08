@@ -19,7 +19,15 @@ const HomeAnchor = () => (
 // hash in the URL there's no intro, so the sections are already there.)
 const useScrollToHashOnLoad = () => {
   useEffect(() => {
-    const id = decodeURIComponent(window.location.hash.slice(1));
+    // A broken escape (e.g. "/#%" or "/#%E0%A4") makes decodeURIComponent
+    // throw; with no error boundary that would blank the whole page, so
+    // fall back to the raw hash.
+    let id = window.location.hash.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      // Not a valid escape: use it as it is.
+    }
     if (!id) return undefined;
     const frame = requestAnimationFrame(() => {
       document.getElementById(id)?.scrollIntoView({ behavior: "instant" });
