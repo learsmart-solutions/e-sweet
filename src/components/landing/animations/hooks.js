@@ -122,14 +122,16 @@ const nextOrder = (order) => [...order.slice(1), order[0]];
 // restarts the timer, so a mouse resting on it or a tap doesn't stop it.
 // `step` is the visitor's own shuffle (click, tap, Enter or Space): it sends
 // the top card to the back straight away and the auto-shuffle carries on from
-// there. Content that moves on its own needs a way to stop it (WCAG 2.2.2), so
-// it holds still while it has keyboard focus (`setKeyboardFocus`), and never
-// moves on its own with reduced motion.
+// there. Content that moves on its own for more than 5s needs a way to pause
+// it (WCAG 2.2.2): the deck has a pause/play button (`userPaused`,
+// `togglePaused`) for mouse and touch, holds still while it has keyboard
+// focus (`setKeyboardFocus`), and never moves on its own with reduced motion.
 export const useDeckShuffle = (count, deckRef) => {
   const [order, setOrder] = useState(() =>
     Array.from({ length: count }, (_, index) => index),
   );
   const [keyboardFocus, setKeyboardFocus] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
   const onScreen = useInView(deckRef, { amount: 0.5 });
   const reduceMotion = useReducedMotion();
 
@@ -137,7 +139,11 @@ export const useDeckShuffle = (count, deckRef) => {
     setOrder((current) => nextOrder(current));
   }, []);
 
-  const paused = keyboardFocus || !onScreen || reduceMotion;
+  const togglePaused = useCallback(() => {
+    setUserPaused((value) => !value);
+  }, []);
+
+  const paused = userPaused || keyboardFocus || !onScreen || reduceMotion;
 
   useEffect(() => {
     if (paused) return undefined;
@@ -145,7 +151,14 @@ export const useDeckShuffle = (count, deckRef) => {
     return () => window.clearTimeout(timer);
   }, [step, order, paused]);
 
-  return { order, step, setKeyboardFocus, reduceMotion };
+  return {
+    order,
+    step,
+    setKeyboardFocus,
+    userPaused,
+    togglePaused,
+    reduceMotion,
+  };
 };
 
 // Counts up from 0 to `value`, slowing towards the end, once the number

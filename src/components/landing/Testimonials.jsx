@@ -21,10 +21,14 @@ const testimonials = [
 
 const TestimonialStack = () => {
   const deckRef = useRef(null);
-  const { order, step, setKeyboardFocus, reduceMotion } = useDeckShuffle(
-    testimonials.length,
-    deckRef,
-  );
+  const {
+    order,
+    step,
+    setKeyboardFocus,
+    userPaused,
+    togglePaused,
+    reduceMotion,
+  } = useDeckShuffle(testimonials.length, deckRef);
 
   const handleKeyDown = (event) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -46,7 +50,7 @@ const TestimonialStack = () => {
         onClick={step}
         onKeyDown={handleKeyDown}
         role="group"
-        aria-label="Customer reviews. They change every few seconds; tap or press Enter to see the next one. They hold still while this has keyboard focus."
+        aria-label="Customer reviews. They change every few seconds; tap or press Enter to see the next one. They hold still while this has keyboard focus, or use the pause button below."
         tabIndex={0}
       >
         {testimonials.map((testimonial, index) => {
@@ -78,6 +82,29 @@ const TestimonialStack = () => {
           );
         })}
       </div>
+
+      {/* WCAG 2.2.2: a mouse or touch way to stop the auto-shuffle. With
+          reduced motion the deck never moves on its own, so no button. */}
+      {!reduceMotion && (
+        <div className="mt-4 flex justify-center">
+          <button
+            type="button"
+            onClick={togglePaused}
+            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-cream/35 px-4 text-[12px] font-bold text-cream transition-colors hover:border-cream/70 hover:bg-cream/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+          >
+            {userPaused ? (
+              <svg viewBox="0 0 12 12" className="h-3 w-3" aria-hidden="true">
+                <path d="M3 1.8v8.4L10 6z" fill="currentColor" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 12 12" className="h-3 w-3" aria-hidden="true">
+                <path d="M3 2h2v8H3zM7 2h2v8H7z" fill="currentColor" />
+              </svg>
+            )}
+            {userPaused ? "Play reviews" : "Pause reviews"}
+          </button>
+        </div>
+      )}
     </Reveal>
   );
 };
