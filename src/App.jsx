@@ -3,6 +3,7 @@ import { StoreProvider, useStore } from "./context/StoreContext";
 import { navigate, useRoute } from "./lib/router";
 import { savePendingReferral } from "./lib/referrals";
 import { useRouteMeta } from "./lib/seo";
+import { hideBootLoader } from "./lib/bootLoader";
 import HomePage from "./pages/HomePage";
 import MenuPage from "./pages/MenuPage";
 import AuthPage from "./pages/AuthPage";
@@ -58,6 +59,12 @@ const App = () => {
     route === "/" ||
     (!knownRoutes.has(route) && !settingsRoute && inviteCode === null);
   useRouteMeta(route, homeRoute);
+
+  // The brand loader in index.html covers the screen until the first page
+  // has mounted.
+  useEffect(() => {
+    hideBootLoader();
+  }, []);
 
   return (
     <StoreProvider>

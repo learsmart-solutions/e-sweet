@@ -10,6 +10,7 @@ import {
   tintSprites,
 } from "./introSmoke";
 import { introSkipReason } from "./introPolicy";
+import { isBootLoaderGone, onBootLoaderGone } from "../../lib/bootLoader";
 
 // Time of day by the visitor's clock: day 6am–5pm, evening 5pm–7pm, night otherwise.
 const timeOfDay = (date = new Date()) => {
@@ -265,6 +266,10 @@ const IntroOverlay = ({ onReveal, onDone }) => {
         // stall, and the download budget starts again when it's shown.
         lastProgressAt = performance.now();
         loadingSince = null;
+      } else if (phase === "video" && ready && !isBootLoaderGone()) {
+        // Downloaded while the brand loader is still up: it plays once that
+        // has gone, so this isn't a stall.
+        lastProgressAt = performance.now();
       } else if (phase === "video" && !ready) {
         // Still downloading: the poster (first frame) shows meanwhile.
         loadingSince ??= performance.now();
@@ -351,10 +356,12 @@ const IntroOverlay = ({ onReveal, onDone }) => {
       });
 
     // A page opened in a background tab starts the intro when it's first shown;
-    // browsers refuse to play video in hidden tabs.
+    // browsers refuse to play video in hidden tabs. It also waits for the
+    // brand loader (src/lib/bootLoader.js) to go, so the opening isn't
+    // playing underneath it; the download runs meanwhile.
     function play() {
       if (phase !== "video" || !ready) return;
-      if (document.hidden) return;
+      if (document.hidden || !isBootLoaderGone()) return;
       lastProgressAt = performance.now();
       debugLog("play() called");
       const playing = videoEl.play();
@@ -372,7 +379,8 @@ const IntroOverlay = ({ onReveal, onDone }) => {
       if (!document.hidden) play();
     };
     document.addEventListener("visibilitychange", onVisible);
-    play();
+    // Runs play() now if the loader has already gone.
+    const stopWaitingForLoader = onBootLoaderGone(play);
     frame = requestAnimationFrame(tick);
 
     const onKey = (event) => {
@@ -387,6 +395,7 @@ const IntroOverlay = ({ onReveal, onDone }) => {
       download.abort();
       if (blobUrl) URL.revokeObjectURL(blobUrl);
       document.removeEventListener("visibilitychange", onVisible);
+      stopWaitingForLoader();
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", sizeCanvas);
     };

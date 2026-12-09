@@ -6,8 +6,185 @@
     <!-- Title, description, share tags, icons and JSON-LD come from
          src/lib/site.js via vite/seo-plugin.js. -->
     <!-- seo:head -->
+    <!-- Brand loader (#boot-loader below). It's plain HTML and CSS so it shows
+         on the first paint, before the app's code has downloaded, and
+         src/lib/bootLoader.js takes it away once the first page has mounted.
+         Artwork: the container mark and wordmark from the Branding page in
+         Figma ("Brand billboard — artwork"). -->
+    <script>
+      // The first load of a browser session plays the whole opening. Later
+      // loads in the same session only show it if the page is slow to come.
+      try {
+        if (sessionStorage.getItem("esweet-boot-seen"))
+          document.documentElement.classList.add("boot-quick");
+      } catch (e) {}
+    </script>
+    <style>
+      html { background: #fff4e2; }
+      #boot-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        display: grid;
+        place-items: center;
+        background: #fff4e2;
+        transition: opacity 450ms ease, visibility 0s linear 450ms;
+        --bl-d: 0s;
+      }
+      .boot-quick #boot-loader { --bl-d: 350ms; }
+      #boot-loader.is-leaving { opacity: 0; visibility: hidden; pointer-events: none; }
+      .bl-stage {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: clamp(10px, 2.4vw, 16px);
+        width: clamp(150px, 40vw, 210px);
+        transition: transform 450ms cubic-bezier(0.4, 0, 0.2, 1);
+        animation: bl-fade 250ms ease-out var(--bl-d) backwards;
+      }
+      #boot-loader.is-leaving .bl-stage { transform: scale(1.06); }
+      .bl-stage svg { display: block; width: 100%; height: auto; overflow: visible; }
+      .bl-wordmark { width: 76% !important; }
+      .bl-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      #boot-loader svg * { transform-box: fill-box; }
+
+      /* The container pops up, its shutter rolls open on the chef, then the
+         steam, the chef's wave and the stripes keep going until the page is
+         ready. */
+      .bl-badge {
+        transform-origin: 50% 100%;
+        animation: bl-pop 560ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--bl-d) backwards;
+      }
+      .bl-shadow {
+        transform-origin: 50% 50%;
+        animation: bl-shadow 560ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--bl-d) backwards;
+      }
+      .bl-shutter {
+        transform: translateY(-86px);
+        animation: bl-shutter 720ms cubic-bezier(0.65, 0, 0.35, 1) calc(var(--bl-d) + 480ms) backwards;
+      }
+      .bl-arm {
+        transform-origin: 0% 100%;
+        animation: bl-wave 1.6s ease-in-out calc(var(--bl-d) + 1.1s) infinite;
+      }
+      .bl-stripe { animation: bl-stripe 1.4s ease-in-out infinite; }
+      .bl-stripe:nth-child(2) { animation-delay: 0.14s; }
+      .bl-stripe:nth-child(3) { animation-delay: 0.28s; }
+      .bl-stripe:nth-child(4) { animation-delay: 0.42s; }
+      .bl-steam path {
+        fill: none;
+        stroke: #e0b483;
+        stroke-width: 6;
+        stroke-linecap: round;
+        stroke-dasharray: 30 160;
+        stroke-dashoffset: 30;
+        animation: bl-steam 2.6s ease-in-out calc(var(--bl-d) + 1s) infinite;
+      }
+      .bl-steam path:nth-child(2) { animation-delay: calc(var(--bl-d) + 1.5s); }
+      .bl-steam path:nth-child(3) { animation-delay: calc(var(--bl-d) + 2s); }
+      .bl-letters { animation: bl-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--bl-d) + 260ms) backwards; }
+      .bl-drop {
+        transform-origin: 50% 100%;
+        animation:
+          bl-drop 640ms cubic-bezier(0.3, 1.45, 0.5, 1) calc(var(--bl-d) + 640ms) backwards,
+          bl-bob 2.4s ease-in-out calc(var(--bl-d) + 1.6s) infinite;
+      }
+
+      @keyframes bl-fade { from { opacity: 0; } }
+      @keyframes bl-pop { from { opacity: 0; transform: translateY(14px) scale(0.8); } }
+      @keyframes bl-shadow { from { opacity: 0; transform: scaleX(0.4); } }
+      @keyframes bl-shutter { from { transform: translateY(0); } }
+      @keyframes bl-wave { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-9deg); } }
+      @keyframes bl-stripe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+      @keyframes bl-steam {
+        0% { stroke-dashoffset: 30; opacity: 0; }
+        20% { opacity: 1; }
+        100% { stroke-dashoffset: -110; opacity: 0; }
+      }
+      @keyframes bl-rise { from { opacity: 0; transform: translateY(12px); } }
+      @keyframes bl-drop {
+        from { opacity: 0; transform: translateY(-70px) scaleY(1.2); }
+        70% { transform: translateY(0) scale(1.12, 0.86); }
+      }
+      @keyframes bl-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+
+      @media (prefers-reduced-motion: reduce) {
+        #boot-loader * { animation: none !important; }
+        #boot-loader.is-leaving .bl-stage { transform: none; }
+        .bl-steam { display: none; }
+      }
+    </style>
+    <noscript><style>#boot-loader { display: none; }</style></noscript>
   </head>
   <body>
+    <div id="boot-loader" role="status">
+      <div class="bl-stage">
+        <svg viewBox="-20 -100 350 318" aria-hidden="true" focusable="false">
+          <defs>
+            <clipPath id="bl-window">
+              <path d="M97.5 58.1C97.5 46.3 103.4 40.4 115.3 40.4H193.8C205.6 40.4 211.5 46.3 211.5 58.1V102C211.5 115 205.1 121.4 192.1 121.4H116.9C104 121.4 97.5 115 97.5 102Z" />
+            </clipPath>
+          </defs>
+          <g class="bl-steam">
+            <path pathLength="100" d="M128 -8c-12-14 12-24 0-40s12-26 0-42" />
+            <path pathLength="100" d="M155 -8c-12-14 12-24 0-40s12-26 0-42" />
+            <path pathLength="100" d="M182 -8c-12-14 12-24 0-40s12-26 0-42" />
+          </g>
+          <ellipse class="bl-shadow" cx="155" cy="206" rx="128" ry="9" fill="#151312" fill-opacity="0.1" />
+          <g class="bl-badge">
+            <path d="M277.7 0H32.3C14.5 0 0 14.5 0 32.3V155C0 172.8 14.5 187.3 32.3 187.3H277.7C295.5 187.3 310 172.8 310 155V32.3C310 14.5 295.5 0 277.7 0Z" fill="#d7261e" />
+            <g fill="#a8120f">
+              <rect class="bl-stripe" x="32.3" y="20" width="16.1" height="137.6" />
+              <rect class="bl-stripe" x="64.6" y="20" width="16.1" height="137.6" />
+              <rect class="bl-stripe" x="227.7" y="20" width="16.1" height="137.6" />
+              <rect class="bl-stripe" x="259.9" y="20" width="16.1" height="137.6" />
+            </g>
+            <path d="M97.5 58.1C97.5 46.3 103.4 40.4 115.3 40.4H193.8C205.6 40.4 211.5 46.3 211.5 58.1V102C211.5 115 205.1 121.4 192.1 121.4H116.9C104 121.4 97.5 115 97.5 102Z" fill="#fdf2e2" />
+            <g clip-path="url(#bl-window)">
+              <!-- The chef, serving suya -->
+              <path d="M155.6 91.1H147.9V99.5H155.6Z" fill="#8b4a2b" />
+              <circle cx="152.1" cy="83.3" r="8.4" fill="#8b4a2b" />
+              <path d="M139.2 80.1C139.2 71.9 143.5 67.8 152.1 67.8C160.9 67.8 165.3 71.9 165.3 80.1C161 77.9 156.6 77.1 152.1 77.5C147.6 77.1 143.3 77.9 139.2 80.1Z" fill="#a8120f" />
+              <path d="M131.8 121.4V113C131.8 103.5 138.4 98.8 151.8 98.8C165.1 98.8 171.8 103.5 171.8 113V121.4Z" fill="#d7261e" />
+              <path d="M113.7 94.9V105.9C113.7 108.5 114.7 110.7 116.9 112.4M116.9 112.4V121.4M116.9 112.4C119 110.7 120.1 108.5 120.1 105.9V94.9M116.9 94.9V106.6" stroke="#a8120f" stroke-width="1.6" stroke-linecap="round" fill="none" />
+              <ellipse cx="191.2" cy="103.3" rx="5.2" ry="6.5" fill="#a8120f" />
+              <path d="M192.1 108.5H190.2V121.4H192.1Z" fill="#a8120f" />
+              <g class="bl-arm">
+                <path d="M165.3 104L182.8 88.5" stroke="#8b4a2b" stroke-width="5.2" stroke-linecap="round" />
+                <circle cx="182.8" cy="88.2" r="3.9" fill="#8b4a2b" />
+                <path d="M182.4 86.5L183.1 58.8" stroke="#151312" stroke-width="1.6" stroke-linecap="round" />
+                <path d="M177.3 74.3C177.3 70.8 178.9 69.1 182.1 69.1C185.6 69.1 187.3 70.8 187.3 74.3L185.7 84.6C183.3 86.3 181 86.3 178.9 84.6Z" fill="#ffb627" />
+              </g>
+              <path d="M161.5 102L170.5 94.3L174.4 98.2L166.6 106.6Z" fill="#d7261e" />
+              <!-- The roller shutter, rolled up into the awning -->
+              <g class="bl-shutter">
+                <rect x="96" y="38" width="118" height="86" fill="#a8120f" />
+                <path d="M96 49h118M96 57h118M96 65h118M96 73h118M96 81h118M96 89h118M96 97h118M96 105h118M96 113h118" stroke="#8a0d0a" stroke-width="2.4" />
+                <rect x="145" y="114" width="20" height="4" rx="2" fill="#151312" />
+              </g>
+            </g>
+            <g fill="#151312">
+              <path d="M100.8 49.1C102.9 43.3 107.7 40.4 115.3 40.4H193.8C201.3 40.4 206.1 43.3 208.3 49.1Z" />
+              <path d="M98.8 50.7H210.2V53H98.8ZM98.2 54.3H210.9V56.2H98.2Z" />
+              <rect x="102.4" y="58.1" width="104.3" height="4.8" rx="2.4" />
+              <rect x="100.1" y="121.7" width="109.8" height="16.1" rx="8.1" />
+            </g>
+          </g>
+        </svg>
+        <svg class="bl-wordmark" viewBox="0 -2 857 186" aria-hidden="true" focusable="false">
+          <path class="bl-letters" fill="#d7261e" d="M69.7 181.2C55.2 181.2 42.7 178.6 32.2 173.5C21.9 168.1 13.9 160.7 8.2 151.2C2.7 141.5 0 130.2 0 117.2C0 104.5 2.6 93.5 8 84C13.3 74.3 20.7 66.8 30.2 61.5C39.9 56 50.8 53.2 63 53.2C71.8 53.2 79.8 54.7 87 57.7C94.1 60.5 100.3 64.7 105.5 70.2C110.6 75.5 114.5 82.1 117.2 90C119.9 97.6 121.2 106.2 121.2 115.7C121.2 118.9 120.2 121.3 118.2 123C116.2 124.5 113.3 125.2 109.5 125.2H31V105.7H94L90 109.2C90 102.4 89 96.7 87 92.2C85 87.5 82.0 84.0 78.2 81.7C74.5 79.4 70 78.2 64.5 78.2C58.3 78.2 53.0 79.6 48.7 82.5C44.4 85.3 41.0 89.4 38.7 94.7C36.4 100.0 35.2 106.5 35.2 114V116C35.2 128.6 38.1 138 44 144C50 150 58.8 153 70.5 153C74.5 153 79.0 152.5 84.2 151.5C89.4 150.5 94.2 148.9 98.7 146.7C102.5 144.9 106 144.3 109 145C112 145.5 114.3 146.8 116 149C117.6 151.1 118.5 153.6 118.7 156.5C119.0 159.3 118.5 162.1 117 165C115.5 167.6 113 169.9 109.5 171.7C103.8 174.9 97.4 177.2 90.2 178.7C83.2 180.4 76.4 181.2 69.7 181.2ZM239.1 181.2C231.8 181.2 224.2 180.5 216.4 179.2C208.7 177.9 201.7 175.6 195.4 172.5C192.0 170.8 189.6 168.7 188.1 166.2C186.8 163.5 186.2 160.9 186.4 158.2C186.5 155.5 187.4 153.1 188.9 151C190.5 148.8 192.6 147.4 195.1 146.7C197.8 145.9 200.7 146.1 203.9 147.5C210.7 150.3 217.0 152.3 222.6 153.5C228.3 154.6 233.9 155.2 239.4 155.2C246.5 155.2 251.7 154.1 254.9 152C258.2 149.6 259.9 146.6 259.9 143C259.9 139.6 258.8 137.1 256.6 135.5C254.5 133.8 251.3 132.6 247.1 132L220.9 127.2C210.5 125.4 202.5 121.6 196.9 116C191.4 110.1 188.6 102.7 188.6 93.7C188.6 85.4 191.0 78.2 195.6 72.2C200.3 66.0 206.7 61.4 214.9 58.2C223.2 54.9 232.6 53.2 243.1 53.2C250.6 53.2 257.5 53.9 263.9 55.2C270.2 56.5 276.3 58.7 282.1 61.7C285.1 63.2 287.2 65.2 288.4 67.7C289.7 70.2 290.1 72.8 289.6 75.5C289.3 78.1 288.3 80.5 286.6 82.7C285.0 84.9 282.8 86.3 280.1 87C277.6 87.6 274.7 87.3 271.4 86C266.0 83.5 261.1 81.7 256.6 80.7C252.1 79.5 247.8 79 243.6 79C236.1 79 230.7 80.2 227.4 82.7C224.0 85.0 222.4 88.0 222.4 91.7C222.4 94.5 223.3 97 225.1 99C227.1 100.8 230.1 102.0 234.1 102.7L260.4 107.5C271.2 109.3 279.5 113 285.1 118.5C290.8 123.8 293.6 131.1 293.6 140.5C293.6 153.1 288.6 163.1 278.6 170.5C268.8 177.6 255.6 181.2 239.1 181.2ZM355.7 180.7C350.7 180.7 346.5 179.5 343.0 177.2C339.5 174.7 336.6 170.8 334.5 165.5L299.2 78.2C297.4 73.5 296.8 69.5 297.5 66C298.1 62.3 299.9 59.4 302.7 57.2C305.7 54.9 309.8 53.7 315.0 53.7C319.3 53.7 322.9 54.8 325.7 57C328.6 59 331.0 62.9 333.0 68.7L360.5 142H354.7L383.2 65.5C384.6 61.5 386.5 58.5 389.0 56.7C391.6 54.7 395.1 53.7 399.2 53.7C403.4 53.7 406.7 54.7 409.2 56.7C411.9 58.7 414.0 61.6 415.5 65.5L443.5 142H438.7L466.0 67.7C468.0 62.4 470.6 58.7 473.7 56.7C476.9 54.7 480.3 53.7 484.0 53.7C488.6 53.7 492.2 54.9 494.7 57.2C497.4 59.5 498.9 62.5 499.2 66.2C499.7 69.9 499.1 73.9 497.2 78.2L462.2 165.5C460.2 170.6 457.4 174.5 453.7 177C450.2 179.5 446.0 180.7 441.0 180.7C436.1 180.7 431.9 179.5 428.2 177C424.7 174.5 421.9 170.6 419.7 165.5L389.7 87.5H406.0L376.7 165.2C374.7 170.4 372.0 174.3 368.5 177C365.0 179.5 360.7 180.7 355.7 180.7ZM573.9 181.2C559.4 181.2 546.9 178.6 536.4 173.5C526.0 168.1 518.0 160.7 512.4 151.2C506.9 141.5 504.1 130.2 504.1 117.2C504.1 104.5 506.8 93.5 512.1 84C517.5 74.3 524.9 66.8 534.4 61.5C544.0 56 555.0 53.2 567.1 53.2C576.0 53.2 584.0 54.7 591.1 57.7C598.3 60.5 604.5 64.7 609.6 70.2C614.8 75.5 618.7 82.1 621.4 90C624.0 97.6 625.4 106.2 625.4 115.7C625.4 118.9 624.4 121.3 622.4 123C620.4 124.5 617.5 125.2 613.6 125.2H535.1V105.7H598.1L594.1 109.2C594.1 102.4 593.1 96.7 591.1 92.2C589.1 87.5 586.2 84.0 582.4 81.7C578.7 79.4 574.1 78.2 568.6 78.2C562.5 78.2 557.2 79.6 552.9 82.5C548.5 85.3 545.2 89.4 542.9 94.7C540.5 100.0 539.4 106.5 539.4 114V116C539.4 128.6 542.3 138 548.1 144C554.1 150 563.0 153 574.6 153C578.6 153 583.2 152.5 588.4 151.5C593.5 150.5 598.4 148.9 602.9 146.7C606.7 144.9 610.1 144.3 613.1 145C616.1 145.5 618.5 146.8 620.1 149C621.8 151.1 622.7 153.6 622.9 156.5C623.2 159.3 622.6 162.1 621.1 165C619.6 167.6 617.1 169.9 613.6 171.7C608.0 174.9 601.5 177.2 594.4 178.7C587.4 180.4 580.5 181.2 573.9 181.2ZM703.6 181.2C689.1 181.2 676.6 178.6 666.1 173.5C655.8 168.1 647.8 160.7 642.1 151.2C636.6 141.5 633.8 130.2 633.8 117.2C633.8 104.5 636.5 93.5 641.8 84C647.2 74.3 654.6 66.8 664.1 61.5C673.8 56 684.7 53.2 696.8 53.2C705.7 53.2 713.7 54.7 720.8 57.7C728.0 60.5 734.2 64.7 739.3 70.2C744.5 75.5 748.4 82.1 751.1 90C753.8 97.6 755.1 106.2 755.1 115.7C755.1 118.9 754.1 121.3 752.1 123C750.1 124.5 747.2 125.2 743.3 125.2H664.8V105.7H727.8L723.8 109.2C723.8 102.4 722.8 96.7 720.8 92.2C718.8 87.5 715.9 84.0 712.1 81.7C708.4 79.4 703.8 78.2 698.3 78.2C692.2 78.2 686.9 79.6 682.6 82.5C678.3 85.3 674.9 89.4 672.6 94.7C670.3 100.0 669.1 106.5 669.1 114V116C669.1 128.6 672.0 138 677.8 144C683.8 150 692.7 153 704.3 153C708.3 153 712.9 152.5 718.1 151.5C723.3 150.5 728.1 148.9 732.6 146.7C736.4 144.9 739.8 144.3 742.8 145C745.8 145.5 748.2 146.8 749.8 149C751.5 151.1 752.4 153.6 752.6 156.5C752.9 159.3 752.3 162.1 750.8 165C749.3 167.6 746.8 169.9 743.3 171.7C737.7 174.9 731.3 177.2 724.1 178.7C717.1 180.4 710.3 181.2 703.6 181.2ZM829.1 181.2C817.6 181.2 807.9 179.3 800.1 175.5C792.4 171.6 786.6 166.0 782.8 158.7C779.1 151.4 777.3 142.1 777.3 131V84H766.8C762.1 84 758.5 82.7 755.8 80.2C753.3 77.7 752.1 74.3 752.1 70C752.1 65.3 753.3 61.8 755.8 59.5C758.5 57 762.1 55.7 766.8 55.7H777.3V36.7C777.3 30.4 779.0 25.6 782.3 22.5C785.6 19.1 790.3 17.5 796.3 17.5C802.5 17.5 807.1 19.1 810.3 22.5C813.5 25.6 815.1 30.4 815.1 36.7V55.7H838.8C843.5 55.7 847.1 57 849.6 59.5C852.1 61.8 853.3 65.3 853.3 70C853.3 74.3 852.1 77.7 849.6 80.2C847.1 82.7 843.5 84 838.8 84H815.1V129.5C815.1 136.5 816.6 141.7 819.8 145.2C823.1 148.7 828.4 150.5 835.6 150.5C838.1 150.5 840.4 150.2 842.6 149.7C844.7 149.2 846.7 148.9 848.6 148.7C850.9 148.5 852.8 149.3 854.3 151C855.8 152.5 856.6 155.9 856.6 161.2C856.6 165.2 855.9 168.7 854.6 171.7C853.2 174.7 850.9 176.9 847.6 178.2C845.4 179.0 842.4 179.7 838.6 180.2C834.9 180.9 831.7 181.2 829.1 181.2Z" />
+          <path class="bl-drop" fill="#ffb627" d="M153.2 79C149.5 79 146.3 77.6 143.7 75C141.0 72.3 139.4 68.8 138.9 64.5L133.9 22C133.2 15.8 134.7 10.6 138.4 6.4C142.2 2.1 147.2 0 153.2 0C157.2 0 160.7 0.9 163.7 2.9C166.8 4.8 169.2 7.4 170.7 10.7C172.2 14.0 172.7 17.8 172.4 22L167.4 64.5C166.9 68.8 165.3 72.3 162.7 75C160.2 77.6 157.0 79 153.2 79Z" />
+        </svg>
+        <span class="bl-hidden">Loading e'sweet…</span>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
