@@ -26,14 +26,22 @@
     // /google1c3afb683ca66fb1.html itself to answer 200.
     //
     // Don't add `run_worker_first` here: with it set (even just for
-    // "/intro/*"), crawler requests for app routes are answered with plain
-    // index.html and never reach the Worker, so /menu loses its title and
-    // personal pages lose noindex. The intro videos get their Range support
-    // through /intro-stream/ instead (see worker/index.js).
+    // "/intro/*" or "/api/*"), crawler requests for app routes are answered
+    // with plain index.html and never reach the Worker, so /menu loses its
+    // title and personal pages lose noindex (seen again on the PR #56
+    // preview). The intro videos get their Range support through
+    // /intro-stream/ instead, and /api works without it: the app's fetch()
+    // calls aren't page loads, so they reach the Worker (worker/index.js).
+    // Only a browser tab opened at an /api URL gets the app instead.
     "html_handling": "none"
   },
-  // Settings for Worker Previews. Required by `wrangler preview`, even when
-  // empty. The only binding is ASSETS (above), which previews get
-  // automatically, so previews need nothing extra.
-  "previews": {}
+  // The e'sweet API (worker/index.js forwards /api/* to it). Staging for now;
+  // switch to "e-sweet-api-production" when e-sweet.ng goes live.
+  "services": [{ "binding": "API", "service": "e-sweet-api-staging" }],
+  // Settings for Worker Previews, used by `wrangler preview`. Previews get
+  // ASSETS automatically but not service bindings, so the API binding is
+  // repeated here; previews always use the staging API.
+  "previews": {
+    "services": [{ "binding": "API", "service": "e-sweet-api-staging" }]
+  }
 }
