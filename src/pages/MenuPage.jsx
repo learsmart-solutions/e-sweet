@@ -230,7 +230,6 @@ const MenuPage = ({
       <BagDrawer open={bagOpen} step={bagStep} onClose={closeBag} />
       {authMode && (
         <AuthModal
-          initialMode={authMode}
           onClose={() => navigate("/menu", { scroll: false })}
         />
       )}

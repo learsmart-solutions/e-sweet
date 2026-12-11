@@ -75,7 +75,7 @@ const CodeInput = React.forwardRef(
     };
 
     return (
-      <div role="group" aria-label={`${CODE_LENGTH}-digit code`} className="flex gap-2.5">
+      <div role="group" aria-label={`${CODE_LENGTH}-digit code`} className="flex gap-2 sm:gap-2.5">
         {Array.from({ length: CODE_LENGTH }, (_, index) => (
           <input
             key={index}
@@ -100,7 +100,7 @@ const CodeInput = React.forwardRef(
               if (index > value.length) focusBox(value.length);
               else event.target.select();
             }}
-            className={`size-11 rounded-xl border-[1.5px] bg-cream-light text-center font-display text-[20px] font-extrabold text-ink focus-visible:border-tomato focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato disabled:opacity-50 sm:size-12 ${
+            className={`h-11 min-w-0 max-w-11 flex-1 rounded-xl border-[1.5px] bg-cream-light text-center font-display text-[20px] font-extrabold text-ink focus-visible:border-tomato focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato disabled:opacity-50 sm:h-12 sm:max-w-12 ${
               invalid ? "border-tomato" : "border-ink"
             }`}
           />

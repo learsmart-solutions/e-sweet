@@ -1,6 +1,7 @@
 import React, { useId, useState } from "react";
 import { useStore } from "../../../context/StoreContext";
-import { formatPhone, getNameError } from "../../../lib/validation";
+import { formatPhone, getPersonNameError } from "../../../lib/validation";
+import { isApiError } from "../../../lib/api";
 import { PHOTO_ERRORS } from "../../../lib/photo";
 import Avatar from "../kit/Avatar";
 import { buttonVariants } from "../settingsStyles";
@@ -54,7 +55,8 @@ const LockedField = ({ label, value, shortLabel, longLabel, onChange, helper }) 
 /**
  * Settings > Profile (/settings/profile).
  *
- * Name is edited in place and saved with "Save changes". The phone number
+ * First and last name are edited in place and saved with "Save changes"
+ * (PATCH /api/me). The phone number
  * is read-only here; "Change" starts ChangePhoneFlow, which confirms the
  * current number (or the account email) first and saves on its own. The
  * email can't be changed here (orders and coupons are keyed by it), so it
@@ -67,34 +69,54 @@ const LockedField = ({ label, value, shortLabel, longLabel, onChange, helper }) 
 const ProfilePage = ({ layout, showToast }) => {
   const { user, updateProfile, deleteAccount } = useStore();
   const isPhone = layout === "phone";
-  const nameId = useId();
-  const nameErrorId = useId();
+  const firstId = useId();
+  const lastId = useId();
   const nameHelpId = useId();
 
-  const [name, setName] = useState(user.name);
-  const [nameError, setNameError] = useState("");
+  const [firstName, setFirstName] = useState(user.firstName || "");
+  const [lastName, setLastName] = useState(user.lastName || "");
+  const [nameErrors, setNameErrors] = useState({});
+  const [saving, setSaving] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [photoFailed, setPhotoFailed] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
-  // Save is only available once the name has actually changed.
-  const dirty = name.trim() !== user.name;
+  // Save is only available once a name has actually changed.
+  const dirty =
+    firstName.trim() !== (user.firstName || "") || lastName.trim() !== (user.lastName || "");
 
-  const handleSave = (event) => {
+  const handleSave = async (event) => {
     event.preventDefault();
-    if (!dirty) return;
-    const problem = getNameError(name);
-    setNameError(problem);
-    if (problem) return;
-    updateProfile({ name: name.trim() });
-    setName(name.trim());
-    showToast("Name updated", "success");
+    if (!dirty || saving) return;
+    const problems = {
+      first: getPersonNameError(firstName, "first"),
+      last: getPersonNameError(lastName, "last"),
+    };
+    setNameErrors(problems);
+    if (problems.first || problems.last) return;
+    setSaving(true);
+    try {
+      const saved = await updateProfile({
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+      });
+      setFirstName(saved.firstName);
+      setLastName(saved.lastName);
+      showToast("Name updated", "success");
+    } catch (error) {
+      if (isApiError(error, "VALIDATION_ERROR") && error.field) {
+        setNameErrors({ [error.field === "lastName" ? "last" : "first"]: error.message });
+      } else showToast("Your name wasn't saved. Try again.", "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleCancel = () => {
-    setName(user.name);
-    setNameError("");
+    setFirstName(user.firstName || "");
+    setLastName(user.lastName || "");
+    setNameErrors({});
   };
 
   const failPhoto = (message) => {
@@ -117,16 +139,26 @@ const ProfilePage = ({ layout, showToast }) => {
     showToast("Photo removed", "success");
   };
 
-  const finishPhoneChange = (phone) => {
-    updateProfile({ phone });
+  const finishPhoneChange = async (phone) => {
     setPhoneOpen(false);
-    showToast("Phone number updated", "success");
+    try {
+      await updateProfile({ phone });
+      showToast("Phone number updated", "success");
+    } catch (error) {
+      showToast(
+        isApiError(error, "PHONE_TAKEN")
+          ? "That number is already used by another account."
+          : "Your number wasn't changed. Try again.",
+        "error",
+      );
+    }
   };
 
   const saveButton = (
     <button
       type="submit"
       disabled={!dirty}
+      aria-disabled={saving || undefined}
       className={`${buttonVariants.red} w-full disabled:opacity-50 disabled:shadow-none lg:w-auto`}
     >
       Save changes
@@ -163,20 +195,39 @@ const ProfilePage = ({ layout, showToast }) => {
 
           <div className="flex min-w-0 flex-1 flex-col gap-4">
             <div>
-              <FieldLabel htmlFor={nameId}>Full name</FieldLabel>
-              <TextInput
-                id={nameId}
-                value={name}
-                autoComplete="name"
-                invalid={Boolean(nameError)}
-                aria-describedby={nameError ? nameErrorId : nameHelpId}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  setNameError("");
-                }}
-              />
-              <FormError id={nameErrorId}>{nameError}</FormError>
-              {!nameError && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <FieldLabel htmlFor={firstId}>First name</FieldLabel>
+                  <TextInput
+                    id={firstId}
+                    value={firstName}
+                    autoComplete="given-name"
+                    invalid={Boolean(nameErrors.first)}
+                    aria-describedby={nameErrors.first ? `${firstId}-error` : nameHelpId}
+                    onChange={(event) => {
+                      setFirstName(event.target.value);
+                      setNameErrors((current) => ({ ...current, first: "" }));
+                    }}
+                  />
+                  <FormError id={`${firstId}-error`}>{nameErrors.first}</FormError>
+                </div>
+                <div>
+                  <FieldLabel htmlFor={lastId}>Last name</FieldLabel>
+                  <TextInput
+                    id={lastId}
+                    value={lastName}
+                    autoComplete="family-name"
+                    invalid={Boolean(nameErrors.last)}
+                    aria-describedby={nameErrors.last ? `${lastId}-error` : nameHelpId}
+                    onChange={(event) => {
+                      setLastName(event.target.value);
+                      setNameErrors((current) => ({ ...current, last: "" }));
+                    }}
+                  />
+                  <FormError id={`${lastId}-error`}>{nameErrors.last}</FormError>
+                </div>
+              </div>
+              {!nameErrors.first && !nameErrors.last && (
                 <HelperText id={nameHelpId}>Shown on receipts and to riders</HelperText>
               )}
             </div>

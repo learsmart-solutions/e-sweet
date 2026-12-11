@@ -30,6 +30,19 @@ export const getPhoneError = (value = "") => {
 export const getNameError = (value = "") =>
   value.trim().length < 2 ? "Enter your full name." : "";
 
+// First and last name, the API's rules: 1 to 50 characters after trimming,
+// letters in any language plus spaces, apostrophes, hyphens and dots, and
+// starting with a letter. Short names (Bo) and accents (Adébáyọ̀) are fine.
+const PERSON_NAME = /^[\p{L}\p{M}][\p{L}\p{M}' .-]*$/u;
+
+export const getPersonNameError = (value = "", which = "first") => {
+  const name = value.trim();
+  if (!name) return `Enter your ${which} name.`;
+  if (name.length > 50) return "Names can be at most 50 characters.";
+  if (!PERSON_NAME.test(name)) return "Use letters only.";
+  return "";
+};
+
 // Shown under the signup password field, so people see every rule before
 // they type rather than discovering them one error at a time.
 export const PASSWORD_HINT =

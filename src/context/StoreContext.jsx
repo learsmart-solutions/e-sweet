@@ -18,22 +18,29 @@ import { TAKEAWAY_PACK_FEE } from "../lib/pricing";
 import {
   clearReferralAccount,
   grantWelcomeCoupon,
-  makeReferralCode,
   markCouponUsed,
   normalizeReferralCode,
   readReferralAccount,
   takePendingReferral,
 } from "../lib/referrals";
+import { fetchMe, logOut, toUser, updateMe } from "../lib/auth";
+import { isApiError } from "../lib/api";
 
-// Profile fields saved on the account record, so they survive signing out
-// and back in. Email isn't one: coupons and orders are keyed by it, so it
-// can only be changed through support.
-const PROFILE_FIELDS = ["name", "phone", "photo"];
+// Fields PATCH /me accepts. Email isn't one: customers can't change it at
+// launch (support does), and orders and coupons here are keyed by it.
+const API_PROFILE_FIELDS = ["firstName", "lastName", "phone", "referralCode"];
 
 const StoreContext = createContext(null);
 
+// The signed-in customer as last seen from GET /me. Only a cache, so the
+// first paint after a reload isn't signed out; the session itself is the
+// API's httpOnly cookie, and GET /me on load is what decides.
 const USER_KEY = "esweet-user";
-const ACCOUNT_KEY = "esweet-account";
+// The prototype's on-device account (password included). Removed on load.
+const LEGACY_ACCOUNT_KEY = "esweet-account";
+// Profile photos, by customer id. The API has no photo yet, so they stay on
+// this device: { [id]: dataUrl }.
+const PHOTOS_KEY = "esweet-photos";
 const CART_KEY = "esweet-cart";
 const ADDRESSES_KEY = "esweet-addresses";
 const NOTIFICATIONS_KEY = "esweet-notifications";
@@ -69,8 +76,23 @@ const writeJson = (key, value) => {
 // Lives in lib/money so non-React modules (lib/referrals) can use it too.
 export { formatNaira } from "../lib/money";
 
+// A cached user from before the API (no id) is the prototype's: drop it.
+const readCachedUser = () => {
+  const cached = readJson(USER_KEY, null);
+  return cached?.id ? cached : null;
+};
+
+const withPhoto = (user) => {
+  if (!user) return null;
+  const photos = readJson(PHOTOS_KEY, {});
+  return { ...user, photo: photos[user.id] ?? null };
+};
+
 export const StoreProvider = ({ children }) => {
-  const [user, setUser] = useState(() => readJson(USER_KEY, null));
+  const [user, setUser] = useState(readCachedUser);
+  // False until GET /me has answered once, so pages can tell "signed out"
+  // from "not checked yet".
+  const [sessionChecked, setSessionChecked] = useState(false);
   const [cart, setCart] = useState(() => readJson(CART_KEY, {}));
   const [addresses, setAddresses] = useState(() =>
     readJson(ADDRESSES_KEY, []),
@@ -97,6 +119,32 @@ export const StoreProvider = ({ children }) => {
       window.localStorage.removeItem(USER_KEY);
     }
   }, [user]);
+
+  // Ask the API who is signed in. A 401 means signed out; if the API can't
+  // be reached, keep the cached user so the app still works offline.
+  useEffect(() => {
+    let cancelled = false;
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem(LEGACY_ACCOUNT_KEY);
+      } catch {
+        // Nothing to clean up if storage is unavailable.
+      }
+    }
+    fetchMe()
+      .then((customer) => {
+        if (!cancelled) setUser(withPhoto(toUser(customer)));
+      })
+      .catch((error) => {
+        if (!cancelled && isApiError(error, "UNAUTHENTICATED")) setUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setSessionChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     writeJson(CART_KEY, cart);
@@ -275,59 +323,54 @@ export const StoreProvider = ({ children }) => {
 
   const clearCart = () => setCart({});
 
-  const signup = ({ name, email, phone, password, referralCode }) => {
-    const account = { name, email, phone, password };
-    writeJson(ACCOUNT_KEY, account);
-
-    // Signed up from an entered referral code or a friend's /r/CODE link:
-    // their first order gets a coupon. Your own code doesn't count.
-    // If a referral code was explicitly passed (even if empty/cleared), respect
-    // that choice and consume any pending invite so it doesn't linger.
-    const pendingCode = takePendingReferral();
-    const invitedBy =
-      referralCode !== undefined
-        ? normalizeReferralCode(referralCode || "")
-        : pendingCode;
-    if (invitedBy && invitedBy !== makeReferralCode({ name, email })) {
-      grantWelcomeCoupon(email, invitedBy);
-      setCouponsVersion((v) => v + 1);
-    }
-
-    setUser({ name, email, phone });
+  // After any sign-in answer from the API (email code, password, Google).
+  const signIn = (customer) => {
+    const next = withPhoto(toUser(customer));
+    setUser(next);
+    setSessionChecked(true);
+    return next;
   };
 
-  const login = (email, password) => {
-    const account = readJson(ACCOUNT_KEY, null);
-    if (
-      !account ||
-      account.email.toLowerCase() !== email.trim().toLowerCase() ||
-      account.password !== password
-    ) {
-      return false;
+  // GET /me again, e.g. after the profile changed on the server.
+  const refreshUser = async () => signIn(await fetchMe());
+
+  // Saves profile changes. Names, phone and a referral code go to the API
+  // (PATCH /me); the photo stays on this device. Resolves with the updated
+  // user; API errors (PHONE_TAKEN, REFERRAL_CODE_INVALID, ...) are thrown
+  // for the form to show.
+  const updateProfile = async (patch) => {
+    if (!user) return null;
+    let next = user;
+
+    if ("photo" in patch) {
+      const photos = readJson(PHOTOS_KEY, {});
+      if (patch.photo) photos[user.id] = patch.photo;
+      else delete photos[user.id];
+      writeJson(PHOTOS_KEY, photos);
+      next = { ...next, photo: patch.photo ?? null };
+      setUser(next);
     }
 
-    setUser({
-      name: account.name,
-      email: account.email,
-      phone: account.phone,
-      photo: account.photo ?? null,
-    });
-    return true;
-  };
-
-  // Updates the signed-in user and the saved account together. Without the
-  // second half, the old name/phone would come back on the next login.
-  // `patch` may hold any of PROFILE_FIELDS: name, phone, photo (a data URL,
-  // or null to go back to the initial). Anything else, such as the password,
-  // is ignored.
-  const updateProfile = (patch) => {
     const changes = Object.fromEntries(
-      Object.entries(patch).filter(([field]) => PROFILE_FIELDS.includes(field)),
+      Object.entries(patch).filter(
+        ([field, value]) => API_PROFILE_FIELDS.includes(field) && value !== undefined,
+      ),
     );
-    setUser((current) => (current ? { ...current, ...changes } : current));
+    if (Object.keys(changes).length === 0) return next;
 
-    const account = readJson(ACCOUNT_KEY, null);
-    if (account) writeJson(ACCOUNT_KEY, { ...account, ...changes });
+    next = signIn(await updateMe(changes));
+
+    // The welcome coupon is still the prototype's (there's no coupons API
+    // yet): once the server accepts a friend's code, the first order gets it.
+    if (changes.referralCode) {
+      takePendingReferral();
+      const code = normalizeReferralCode(changes.referralCode);
+      if (code) {
+        grantWelcomeCoupon(next.email, code);
+        setCouponsVersion((v) => v + 1);
+      }
+    }
+    return next;
   };
 
   // Removes the account and everything saved against it, matching what the
@@ -349,19 +392,26 @@ export const StoreProvider = ({ children }) => {
     // Addresses aren't per account yet: the prototype has one account per
     // device, so they all belong to this one. The effect writes the empty list.
     setAddresses([]);
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.removeItem(ACCOUNT_KEY);
-      } catch {
-        // Nothing to clean up if storage is unavailable.
-      }
+    if (user) {
+      const photos = readJson(PHOTOS_KEY, {});
+      delete photos[user.id];
+      writeJson(PHOTOS_KEY, photos);
     }
     setCouponsVersion((value) => value + 1);
     setOrdersVersion((value) => value + 1);
+    // TODO (API): DELETE /me isn't built yet, so the account itself stays
+    // on the server; this signs out and clears what this device holds.
+    logOut().catch(() => {});
     setUser(null);
   };
 
-  const logout = () => setUser(null);
+  // Signs out at once; the API call ends the session cookie. If it fails
+  // (offline), the cookie stays until it expires, but this device shows
+  // signed out, as before.
+  const logout = () => {
+    logOut().catch(() => {});
+    setUser(null);
+  };
 
   // Every coupon on the account, used ones included. Checkout offers the
   // unused ones and applies at most one per order.
@@ -440,8 +490,9 @@ export const StoreProvider = ({ children }) => {
     reorderItems,
     removeItem,
     clearCart,
-    signup,
-    login,
+    sessionChecked,
+    signIn,
+    refreshUser,
     logout,
     updateProfile,
     deleteAccount,
