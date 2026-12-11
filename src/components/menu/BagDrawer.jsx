@@ -14,6 +14,10 @@ import {
   minOrderText,
 } from "../../lib/referrals";
 import { buildKitchenNote, readFoodPreferences } from "../../lib/foodPreferences";
+import {
+  clearJustSignedIn,
+  peekJustSignedIn,
+} from "../auth/signedInNotice";
 
 const ArrowLeft = () => (
   <svg viewBox="0 0 24 24" className="h-[19px] w-[19px]" aria-hidden="true">
@@ -165,6 +169,19 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
   const [couponChoice, setCouponChoice] = useState("auto");
 
   const isCheckout = step === "checkout";
+  // Back from signing in at checkout (Figma 6d): say the bag was kept.
+  const [signedInNotice, setSignedInNotice] = useState(
+    () => step === "checkout" && peekJustSignedIn(),
+  );
+  useEffect(() => {
+    if (!signedInNotice) return undefined;
+    clearJustSignedIn();
+    const timer = setTimeout(() => setSignedInNotice(false), 3500);
+    return () => clearTimeout(timer);
+  }, [signedInNotice]);
+  // Checkout needs a signed-in customer with a complete profile (name and
+  // phone); otherwise the sign-in pop-up opens at the step still missing.
+  const readyToOrder = Boolean(user?.profileComplete);
   const orderTotal = subtotal + packs;
   const deliveryFee =
     isCheckout && fulfilment === "delivery" ? DELIVERY_FEE : 0;
@@ -218,7 +235,7 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
 
   const goToCheckout = () => {
     if (!cartCount) return;
-    if (!user) {
+    if (!readyToOrder) {
       navigate("/checkout-auth?next=checkout", { scroll: false });
       return;
     }
@@ -247,7 +264,7 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
   // handler never reads stale render-time coupon state.
   const placeOrder = (coupon, orderTotalDue) => {
     if (!cartCount) return;
-    if (!user) {
+    if (!readyToOrder) {
       navigate("/checkout-auth?next=checkout", { scroll: false });
       return;
     }
@@ -489,8 +506,17 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
               exit={{ x: "100%" }}
               transition={{ type: "spring", stiffness: 330, damping: 34 }}
               onClick={(event) => event.stopPropagation()}
-              className="flex h-svh w-full max-w-[440px] flex-col bg-cream-light shadow-[-18px_0_60px_rgba(30,20,10,0.16)]"
+              className="relative flex h-svh w-full max-w-[440px] flex-col bg-cream-light shadow-[-18px_0_60px_rgba(30,20,10,0.16)]"
             >
+              {signedInNotice && (
+                <p
+                  role="status"
+                  className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-ink px-4 py-2.5 text-[13px] font-semibold text-cream-light shadow-[0_10px_24px_rgba(30,20,10,0.25)]"
+                >
+                  <span aria-hidden="true" className="text-[#7bd88f]">✓</span>
+                  You're signed in. Your bag is kept.
+                </p>
+              )}
               <div className="flex h-[68px] shrink-0 items-center gap-3 border-b border-ink/10 px-4 sm:h-[76px] sm:px-5">
                 {isCheckout && (
                   <button
