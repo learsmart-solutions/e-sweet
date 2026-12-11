@@ -20,11 +20,20 @@ const CheckIcon = () => (
   </span>
 );
 
+// The link under the entry screen to the other page.
+const SWITCH = {
+  login: { heading: "Log in", question: "New to e'sweet?", label: "Create an account", to: "/signup" },
+  signup: { heading: "Create your account", question: "Already have an account?", label: "Log in", to: "/login" },
+};
+
 // /login, /signup and invite links (/r/CODE lands on /signup): one page,
 // the same steps as the sign-in pop-up (Figma "Auth · 2 · Desktop · Full
-// page"). Sign-in and sign-up share the entry screen now; the API decides
-// which comes next from the email.
-const AuthPage = () => {
+// page"). Both pages run the same steps: the API decides from the email
+// whether it's a sign-in or a sign-up. `mode` only sets the heading and the
+// link to the other page (not in Figma; asked for so people can switch
+// without going back home).
+const AuthPage = ({ mode = "login" }) => {
+  const other = SWITCH[mode] ?? SWITCH.login;
   const { user, sessionChecked } = useStore();
   const [step, setStep] = useState(() => firstStepFor(user));
   const [invited] = useState(() => Boolean(peekPendingReferral()));
@@ -82,7 +91,7 @@ const AuthPage = () => {
                 id="auth-title"
                 className="font-display text-[clamp(1.9rem,3.2vw,2.5rem)] font-black leading-none tracking-[-0.05em] text-ink"
               >
-                Sign in or create an account
+                {other.heading}
               </h2>
               <p className="mt-2 text-[13.5px] leading-[1.55] text-ink/55">
                 Order ahead, skip the queue and pick up hot from the container.
@@ -107,6 +116,17 @@ const AuthPage = () => {
               onDone={() => navigate("/menu")}
               noticeClassName="rounded-xl"
             />
+          )}
+          {step === "entry" && (
+            <p className="mt-6 text-center text-[13.5px] text-ink/65">
+              {other.question}{" "}
+              <Link
+                to={other.to}
+                className="font-bold text-tomato underline-offset-2 hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato"
+              >
+                {other.label}
+              </Link>
+            </p>
           )}
         </div>
       </main>
