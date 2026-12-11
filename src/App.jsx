@@ -73,8 +73,8 @@ const App = () => {
       {route === "/bag" && <MenuPage bagOpen bagStep="order" />}
       {route === "/checkout" && <MenuPage bagOpen bagStep="checkout" />}
       {route === "/checkout-auth" && <MenuPage authMode="signin" />}
-      {route === "/signup" && <AuthPage />}
-      {route === "/login" && <AuthPage />}
+      {route === "/signup" && <AuthPage mode="signup" />}
+      {route === "/login" && <AuthPage mode="login" />}
       {settingsRoute && <Settings route={route} />}
       {homeRoute && <HomePage />}
       {!homeRoute && (
