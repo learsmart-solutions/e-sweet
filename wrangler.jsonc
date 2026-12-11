@@ -21,19 +21,18 @@
     // The app has its own router (/menu, /settings/orders, /r/CODE, …), so
     // a browser opening any path that isn't a file gets index.html.
     "not_found_handling": "single-page-application",
-    // /api/* runs this Worker first, even for a page a browser opens, so it
-    // reaches the API (worker/index.js) instead of the app's index.html.
-    "run_worker_first": ["/api/*"],
     // Serve files at their exact path. The default ("auto-trailing-slash")
     // redirects /name.html to /name, and Google Search Console needs
     // /google1c3afb683ca66fb1.html itself to answer 200.
     //
-    // Keep `run_worker_first` to /api/* only. When it was set for
-    // "/intro/*", crawler requests for app routes were answered with plain
-    // index.html and never reached the Worker, so /menu lost its title and
-    // personal pages lost noindex; check that on the preview whenever this
-    // list changes. The intro videos get their Range support through
-    // /intro-stream/ instead (see worker/index.js).
+    // Don't add `run_worker_first` here: with it set (even just for
+    // "/intro/*" or "/api/*"), crawler requests for app routes are answered
+    // with plain index.html and never reach the Worker, so /menu loses its
+    // title and personal pages lose noindex (seen again on the PR #56
+    // preview). The intro videos get their Range support through
+    // /intro-stream/ instead, and /api works without it: the app's fetch()
+    // calls aren't page loads, so they reach the Worker (worker/index.js).
+    // Only a browser tab opened at an /api URL gets the app instead.
     "html_handling": "none"
   },
   // The e'sweet API (worker/index.js forwards /api/* to it). Staging for now;
