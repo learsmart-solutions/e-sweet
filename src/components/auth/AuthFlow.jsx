@@ -64,11 +64,30 @@ import {
   stepAfterSignIn,
 } from "./authUi";
 
+// Shown when the email doesn't match the page the customer started on
+// (/signup with an existing account, /login with a new email), so the
+// password step doesn't look like a silent switch.
+const SWITCH_NOTES = {
+  existing: "You already have an account with this email. Enter your password to log in.",
+  new: "There's no account with this email yet. Create a password to sign up.",
+};
+
+const SwitchNote = ({ children }) => (
+  <p
+    role="status"
+    className="mt-3 rounded-xl border border-ink/10 bg-cream-light px-3.5 py-3 text-[12.5px] leading-snug text-ink/75"
+  >
+    {children}
+  </p>
+);
+
 const AuthFlow = ({
   onDone,
   onStepChange,
   doneLabel = "Back to the menu",
   noticeClassName = "",
+  // "signup" or "login" on those pages; the pop-up leaves it out.
+  intent,
 }) => {
   const { user, signIn, refreshUser } = useStore();
   const ids = useId();
@@ -85,6 +104,7 @@ const AuthFlow = ({
   const [resetCode, setResetCode] = useState("");
   const [resetCodeError, setResetCodeError] = useState("");
   const [signedUpNote, setSignedUpNote] = useState("");
+  const [switchNote, setSwitchNote] = useState("");
   const titleRef = useRef(null);
   const firstInputRef = useRef(null);
   const doneSent = useRef(false);
@@ -192,13 +212,20 @@ const AuthFlow = ({
       run(async () => {
         const next = await startSignIn(email.trim());
         setPassword("");
-        go(
+        const target =
           next === "enter_password"
             ? "enterPassword"
             : next === "use_google"
               ? "useGoogle"
-              : "createPassword",
+              : "createPassword";
+        setSwitchNote(
+          target === "enterPassword" && intent === "signup"
+            ? SWITCH_NOTES.existing
+            : target === "createPassword" && intent === "login"
+              ? SWITCH_NOTES.new
+              : "",
         );
+        go(target);
       });
     };
     screen = (
@@ -281,6 +308,9 @@ const AuthFlow = ({
         },
         (error) => {
           if (isApiError(error, "EMAIL_TAKEN")) {
+            // Created meanwhile (another tab or device): they're signing up,
+            // so say why they're now asked for a password.
+            setSwitchNote(SWITCH_NOTES.existing);
             go("enterPassword");
             return true;
           }
@@ -303,6 +333,7 @@ const AuthFlow = ({
       <form onSubmit={submit} noValidate>
         <StepTitle ref={titleRef}>Create a password</StepTitle>
         <EmailChip email={email.trim()} onChange={changeEmail} />
+        {switchNote && <SwitchNote>{switchNote}</SwitchNote>}
         <Field label="Password" id={id} error={fieldErrors.password} help={PASSWORD_HINT}>
           <PasswordInput
             ref={firstInputRef}
@@ -397,6 +428,7 @@ const AuthFlow = ({
       <form onSubmit={submit} noValidate>
         <StepTitle ref={titleRef}>Enter your password</StepTitle>
         <EmailChip email={email.trim()} onChange={changeEmail} />
+        {switchNote && <SwitchNote>{switchNote}</SwitchNote>}
         <Field label="Password" id={id} error={fieldErrors.password?.trim()}>
           <PasswordInput
             ref={firstInputRef}

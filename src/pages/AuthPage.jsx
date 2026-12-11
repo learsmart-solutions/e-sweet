@@ -112,6 +112,7 @@ const AuthPage = ({ mode = "login" }) => {
               elsewhere: wait for GET /me before deciding where to start. */}
           {(sessionChecked || !user) && (
             <AuthFlow
+              intent={mode}
               onStepChange={setStep}
               onDone={() => navigate("/menu")}
               noticeClassName="rounded-xl"
