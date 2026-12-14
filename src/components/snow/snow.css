@@ -1,0 +1,123 @@
+/* Christmas snow (components/snow/Snowfall.jsx). Everything moves with
+   transform only, so the browser can run it off the main thread. */
+
+.snow-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  /* Fades out before the bottom of the section. */
+  -webkit-mask-image: linear-gradient(#000 60%, transparent 96%);
+  mask-image: linear-gradient(#000 60%, transparent 96%);
+}
+
+/* Each flake rides at the bottom edge of a column as tall as the layer. The
+   column slides from just above the layer to just below it, so the fall is
+   the section's height whatever that is. */
+.snow-column {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  animation-name: snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+.snow-flake {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  display: block;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+
+.snow-dot {
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(110, 160, 195, 0.35),
+    0 0 6px rgba(140, 195, 230, 0.9);
+}
+
+.snow-crystal {
+  color: #7fb6d9;
+}
+
+.snow-glint {
+  color: #ffb400;
+}
+
+.snow-flake svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.snow-spin {
+  animation: snow-spin 14s linear infinite;
+}
+
+.snow-sway-a {
+  animation-name: snow-sway-a;
+}
+
+.snow-sway-b {
+  animation-name: snow-sway-b;
+}
+
+.snow-sway-c {
+  animation-name: snow-sway-c;
+}
+
+@keyframes snow-fall {
+  from {
+    transform: translateY(calc(-100% - 20px));
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes snow-sway-a {
+  from {
+    transform: translateX(-10px);
+  }
+  to {
+    transform: translateX(14px);
+  }
+}
+
+@keyframes snow-sway-b {
+  from {
+    transform: translateX(12px);
+  }
+  to {
+    transform: translateX(-12px);
+  }
+}
+
+@keyframes snow-sway-c {
+  from {
+    transform: translateX(-6px);
+  }
+  to {
+    transform: translateX(8px);
+  }
+}
+
+@keyframes snow-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Snowfall.jsx already renders nothing with reduced motion; this covers the
+   moment before it knows. */
+@media (prefers-reduced-motion: reduce) {
+  .snow-layer {
+    display: none;
+  }
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Link } from "../lib/router";
 import BrandLogo from "./BrandLogo";
+import SnowToggle from "./snow/SnowToggle";
 
 const links = [
   // #home is the end of the hero, past the intro animation (see Hero.jsx).
@@ -110,40 +111,44 @@ const SiteNav = ({ visible }) => {
               ))}
             </div>
 
-            <div className="ml-auto hidden items-center gap-2 md:flex">
-              <Link
-                to="/login"
-                className="rounded-full px-3 py-2 text-[13.5px] font-bold text-ink/75 transition-colors hover:text-tomato"
-              >
-                Log in
-              </Link>
-              <Link
-                to="/signup"
-                className="rounded-full bg-tomato px-4 py-2.5 text-[13px] font-bold text-white shadow-[0_3px_0_#a5130c] transition-transform duration-200 hover:-translate-y-0.5 hover:bg-[#bf1f18] active:translate-y-0"
-              >
-                Sign up
-              </Link>
-            </div>
+            <div className="ml-auto flex items-center gap-2">
+              <SnowToggle />
 
-            <button
-              ref={hamburgerRef}
-              type="button"
-              onClick={() => setOpen(true)}
-              aria-expanded={open}
-              aria-controls="mobile-nav-panel"
-              aria-label="Open menu"
-              className="grid h-10 w-10 place-items-center rounded-full bg-tomato text-cream shadow-[0_3px_0_#a5130c] transition-transform active:translate-y-px md:hidden"
-            >
-              <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-                <path
-                  d="M5 8h14M5 12h14M5 16h14"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
+              <div className="hidden items-center gap-2 md:flex">
+                <Link
+                  to="/login"
+                  className="rounded-full px-3 py-2 text-[13.5px] font-bold text-ink/75 transition-colors hover:text-tomato"
+                >
+                  Log in
+                </Link>
+                <Link
+                  to="/signup"
+                  className="rounded-full bg-tomato px-4 py-2.5 text-[13px] font-bold text-white shadow-[0_3px_0_#a5130c] transition-transform duration-200 hover:-translate-y-0.5 hover:bg-[#bf1f18] active:translate-y-0"
+                >
+                  Sign up
+                </Link>
+              </div>
+
+              <button
+                ref={hamburgerRef}
+                type="button"
+                onClick={() => setOpen(true)}
+                aria-expanded={open}
+                aria-controls="mobile-nav-panel"
+                aria-label="Open menu"
+                className="grid h-10 w-10 place-items-center rounded-full bg-tomato text-cream shadow-[0_3px_0_#a5130c] transition-transform active:translate-y-px md:hidden"
+              >
+                <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
+                  <path
+                    d="M5 8h14M5 12h14M5 16h14"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+            </div>
           </div>
         </motion.nav>
       </header>
