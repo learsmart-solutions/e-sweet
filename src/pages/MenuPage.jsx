@@ -1,23 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import MenuNav from "../components/menu/MenuNav";
-import MenuCard from "../components/menu/MenuCard";
+import MenuCard, { MenuCardSkeleton } from "../components/menu/MenuCard";
 import BagDrawer from "../components/menu/BagDrawer";
 import AuthModal from "../components/auth/AuthModal";
 import BrandLogo from "../components/BrandLogo";
 import { Link, navigate } from "../lib/router";
-import { menuItems } from "../data/menu";
-import { formatNaira, useStore } from "../context/StoreContext";
-import { DELIVERY_FEE } from "../lib/delivery";
+import { useStore } from "../context/StoreContext";
+import { describeStore, useMenu } from "../lib/menu";
+import { formatKobo } from "../lib/money";
 import containerImg from "../assets/layers/container.png";
-
-const categories = [
-  "All",
-  "Rice & Pasta",
-  "Swallow & Soup",
-  "Grills",
-  "Sides",
-  "Drinks",
-];
 
 const SearchIcon = () => (
   <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
@@ -52,19 +43,64 @@ const MenuFooter = () => (
   </footer>
 );
 
+const storeDotClass = {
+  open: "bg-[#25a35a]",
+  paused: "bg-gold",
+  closed: "bg-tomato",
+};
+
+// Shown in place of the dishes when the menu couldn't load at all.
+const MenuLoadError = ({ offline, onRetry }) => (
+  <div
+    role="alert"
+    className="rounded-[24px] bg-cream-light px-6 py-16 text-center ring-1 ring-ink/[0.05]"
+  >
+    <p className="font-display text-[22px] font-black tracking-[-0.04em]">
+      {offline ? "You're offline." : "We can't reach e'sweet right now."}
+    </p>
+    <p className="mt-2 text-[13px] text-ink/50">
+      {offline
+        ? "Check your data or Wi-Fi, then try again to see the menu."
+        : "The menu didn't load. Give it a moment and try again."}
+    </p>
+    <button
+      type="button"
+      onClick={onRetry}
+      className="mt-5 rounded-full bg-tomato px-5 py-3 text-[13px] font-bold text-white shadow-[0_3px_0_#a5130c]"
+    >
+      Try again
+    </button>
+  </div>
+);
+
 const MenuPage = ({
   bagOpen = false,
   bagStep = "order",
   authMode = null,
 }) => {
   const { cart, addItem, removeItem } = useStore();
+  // The live menu and store state (GET /menu, GET /store), asked again
+  // each time this page opens so sold-out items and "closed" are current.
+  const menu = useMenu({ refresh: true });
+  const storeState = describeStore(menu.store);
+  const deliveryFeeKobo = menu.store?.deliveryFeeKobo;
+  // Category filters in the API's order; empty categories aren't offered.
+  const categories = useMemo(
+    () => [
+      "All",
+      ...menu.categories
+        .filter((group) => group.items.length > 0)
+        .map((group) => group.name),
+    ],
+    [menu.categories],
+  );
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
   const overlayOpen = bagOpen || Boolean(authMode);
 
   const filteredItems = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return menuItems.filter((item) => {
+    return menu.items.filter((item) => {
       const matchesQuery =
         !query ||
         `${item.name} ${item.description} ${item.category}`
@@ -74,7 +110,7 @@ const MenuPage = ({
         category === "All" || item.category === category;
       return matchesQuery && matchesCategory;
     });
-  }, [search, category]);
+  }, [menu.items, search, category]);
 
   useEffect(() => {
     if (!overlayOpen) return undefined;
@@ -109,10 +145,14 @@ const MenuPage = ({
 
           <section className="grid items-center gap-8 py-7 lg:grid-cols-[1.08fr_0.92fr] lg:gap-12 lg:py-10">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full bg-cream-light px-3 py-1.5 text-[11px] font-semibold text-ink/55 ring-1 ring-ink/[0.06]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#25a35a]" />
-                Open now · ready in ~25 min
-              </div>
+              {storeState && (
+                <div className="inline-flex items-center gap-2 rounded-full bg-cream-light px-3 py-1.5 text-[11px] font-semibold text-ink/55 ring-1 ring-ink/[0.06]">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${storeDotClass[storeState.tone]}`}
+                  />
+                  {storeState.label}
+                </div>
+              )}
 
               <h1 className="mt-5 max-w-[720px] font-display text-[clamp(2.7rem,5.2vw,4.2rem)] font-black leading-[0.91] tracking-[-0.065em] text-ink">
                 Take-out, straight from the kitchen.
@@ -125,11 +165,16 @@ const MenuPage = ({
               <div className="mt-5 flex flex-wrap gap-2">
                 {[
                   "Pickup is free",
-                  DELIVERY_FEE === 0
-                    ? "Delivery is free for now"
-                    : `Delivery from ${formatNaira(DELIVERY_FEE)}`,
+                  // The fee from GET /store; left out until it has loaded.
+                  deliveryFeeKobo === undefined
+                    ? null
+                    : deliveryFeeKobo === 0
+                      ? "Delivery is free for now"
+                      : `Delivery ${formatKobo(deliveryFeeKobo)}`,
                   "Cooked to order",
-                ].map((label) => (
+                ]
+                  .filter(Boolean)
+                  .map((label) => (
                     <span
                       key={label}
                       className="rounded-full bg-sand px-3 py-1.5 text-[11px] font-semibold text-ink/60"
@@ -153,6 +198,27 @@ const MenuPage = ({
           </section>
 
           <section aria-label="Menu items">
+            {storeState && !storeState.open && (
+              <div
+                role="status"
+                className="mb-5 rounded-[18px] bg-ink px-4 py-3.5 text-cream-light"
+              >
+                <p className="text-[14px] font-bold">{storeState.label}</p>
+                <p className="mt-0.5 text-[12px] text-cream-light/75">
+                  {storeState.detail} You can still fill your bag; checkout
+                  opens when we do.
+                </p>
+              </div>
+            )}
+            {menu.status === "ready" && menu.error && (
+              <p
+                role="status"
+                className="mb-4 text-[12px] font-semibold text-ink/50"
+              >
+                {menu.error === "offline" ? "You're offline. " : ""}Showing the
+                menu we loaded earlier; sold-out dishes may be out of date.
+              </p>
+            )}
             <div className="mb-4 flex items-end justify-between gap-4">
               <div>
                 <p className="font-display text-[10px] font-bold uppercase tracking-[0.28em] text-tomato">
@@ -192,7 +258,22 @@ const MenuPage = ({
               })}
             </div>
 
-            {filteredItems.length > 0 ? (
+            {menu.status === "offline" || menu.status === "unavailable" ? (
+              <MenuLoadError
+                offline={menu.status === "offline"}
+                onRetry={menu.retry}
+              />
+            ) : menu.status !== "ready" ? (
+              <div
+                role="status"
+                aria-label="Loading the menu"
+                className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+              >
+                {Array.from({ length: 8 }, (_, index) => (
+                  <MenuCardSkeleton key={index} />
+                ))}
+              </div>
+            ) : filteredItems.length > 0 ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {filteredItems.map((item) => (
                   <MenuCard

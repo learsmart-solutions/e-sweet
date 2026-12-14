@@ -1,74 +1,56 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { navigate } from "../../../lib/router";
 import { sendReport } from "../../../lib/support";
-import {
-  getOrderStage,
-  isOrderActive,
-  isOrderStageEstimated,
-} from "../../../lib/orders";
+import { isApiError } from "../../../lib/api";
+import { currentMenu, loadMenu } from "../../../lib/menu";
+import { startPayment, toOrder } from "../../../lib/orders";
 import useMediaQuery from "../../../hooks/useMediaQuery";
 import { DESKTOP_QUERY } from "../settingsStyles";
 import {
   buildReceiptText,
-  canCollectOrder,
-  getAvailableItems,
-  isPickupOrder,
+  canPayOrder,
+  canReorderOrder,
+  getReorderEntries,
+  getStage,
+  isActiveStatus,
 } from "./orderUtils";
 
 export const ORDERS_PATH = "/settings/orders";
 export const orderPath = (code) => `${ORDERS_PATH}/${encodeURIComponent(code)}`;
 
-// Current time, refreshed every minute, so an order leaves the active card
-// when its active window ends without needing a reload.
-const useNow = (intervalMs = 60 * 1000) => {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(timer);
-  }, [intervalMs]);
-  return now;
-};
-
 // State and actions for Settings → Order history. `orders` is what the
-// orders request returned (newest first); `orderCode` is the :code from
-// /settings/orders/:code, which is the selected order. On phone that URL
-// opens the details screen, so the phone's Back button closes it.
+// orders request returned (newest first, lib/orders `toOrder` shape);
+// `orderCode` is the :code from /settings/orders/:code, which is the
+// selected order. On phone that URL opens the details screen, so the
+// phone's Back button closes it. `loadDetail(code)` fetches an order in
+// full, for actions that need its items.
 const useOrderHistory = ({
   orders = [],
   orderCode = null,
   reorderItems,
-  collectOrder,
-  uncollectOrder,
+  loadDetail,
   showToast,
 }) => {
-  const now = useNow();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [reportOrder, setReportOrder] = useState(null);
   const [reorderOrder, setReorderOrder] = useState(null);
   // The order shown in the tracking dialog, by id, so the dialog follows
-  // the order as its stage moves on.
+  // the order as its status moves on.
   const [trackingId, setTrackingId] = useState(null);
-  // Orders the customer marked collected in this visit. Applied straight
-  // away so the button can't be tapped twice while the orders reload.
-  const [collectedIds, setCollectedIds] = useState(() => new Set());
+  // The order whose Paystack checkout is being set up.
+  const [payingId, setPayingId] = useState(null);
   // True when the details screen was opened from the list in this visit,
   // so closing it can go back in history instead of adding an entry.
   const openedFromListRef = useRef(false);
 
   const decorated = useMemo(
     () =>
-      orders.map((order) => {
-        const current = collectedIds.has(order.id)
-          ? { ...order, status: "collected" }
-          : order;
-        return {
-          ...current,
-          stage: getOrderStage(current, now),
-          stageEstimated: isOrderStageEstimated(current, now),
-          isActive: isOrderActive(current, now),
-        };
-      }),
-    [orders, now, collectedIds],
+      orders.map((order) => ({
+        ...order,
+        stage: getStage(order),
+        isActive: isActiveStatus(order.status),
+      })),
+    [orders],
   );
 
   const trackingOrder = useMemo(
@@ -76,7 +58,7 @@ const useOrderHistory = ({
     [decorated, trackingId],
   );
 
-  // The newest order still in its active window gets the red card; every
+  // The newest order in the kitchen or on its way gets the red card; every
   // other order is listed below it.
   const activeOrder = useMemo(
     () => decorated.find((order) => order.isActive) ?? null,
@@ -128,49 +110,26 @@ const useOrderHistory = ({
 
   const closeTracking = useCallback(() => setTrackingId(null), []);
 
-  // Undo from the "collected" toast, for a mistaken tap: the order goes
-  // back to its active card.
-  const handleUndoCollect = useCallback(
-    (id) => {
-      const restored = uncollectOrder?.(id);
-      if (!restored) {
-        showToast("We couldn't undo that. Try again.", "error");
-        return;
+  // The order with its items: as it is when they've loaded, otherwise
+  // fetched now (GET /orders/{code}). Null if that fails.
+  const withItems = useCallback(
+    async (order) => {
+      if (order.items) return order;
+      const full = await loadDetail?.(order.id);
+      if (!full) {
+        showToast("We couldn't load this order. Try again.", "error");
+        return null;
       }
-      setCollectedIds((current) => {
-        const next = new Set(current);
-        next.delete(id);
-        return next;
-      });
-      showToast(`Order #${id} is back in your active order.`);
+      return { ...toOrder(full), stage: order.stage, isActive: order.isActive };
     },
-    [uncollectOrder, showToast],
-  );
-
-  // Collected: the customer confirms they've got the order, which moves it
-  // to the last stage. It then leaves the active card for Past orders; the
-  // toast offers Undo for a few seconds.
-  const handleCollect = useCallback(
-    (order) => {
-      if (!canCollectOrder(order)) return;
-      const updated = collectOrder?.(order.id);
-      if (!updated) {
-        showToast("We couldn't update this order. Try again.", "error");
-        return;
-      }
-      setCollectedIds((current) => new Set(current).add(order.id));
-      const done = isPickupOrder(order) ? "collected" : "delivered";
-      showToast(`Order #${order.id} ${done}. Enjoy your meal!`, "success", {
-        label: "Undo",
-        onClick: () => handleUndoCollect(order.id),
-      });
-    },
-    [collectOrder, showToast, handleUndoCollect],
+    [loadDetail, showToast],
   );
 
   const handleDownload = useCallback(
-    (order) => {
-      const blob = new Blob([buildReceiptText(order)], {
+    async (order) => {
+      const full = await withItems(order);
+      if (!full) return;
+      const blob = new Blob([buildReceiptText(full)], {
         type: "text/plain;charset=utf-8",
       });
       const url = URL.createObjectURL(blob);
@@ -185,12 +144,14 @@ const useOrderHistory = ({
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       showToast("Receipt downloaded", "success");
     },
-    [showToast],
+    [withItems, showToast],
   );
 
   const handleShare = useCallback(
     async (order) => {
-      const text = buildReceiptText(order);
+      const full = await withItems(order);
+      if (!full) return;
+      const text = buildReceiptText(full);
       try {
         if (navigator.share) {
           await navigator.share({
@@ -212,25 +173,56 @@ const useOrderHistory = ({
         }
       }
     },
-    [showToast],
+    [withItems, showToast],
   );
 
-  // Any order that isn't active can be reordered. Items no longer on
-  // today's menu are skipped; the dialog says which. The bag is set to the
-  // order's quantities rather than added to, so reordering twice doesn't
-  // double the bag.
+  // Any order that's done with can be reordered. Its items are matched to
+  // today's menu (by id, else by name: see orderUtils); items no longer on
+  // the menu, or sold out today, are skipped and the dialog says which. The
+  // bag is set to the order's quantities rather than added to, so
+  // reordering twice doesn't double the bag.
   const handleReorder = useCallback(
-    (order) => {
-      if (order.isActive) return;
-      reorderItems(
-        getAvailableItems(order).map((item) => ({
-          id: item.menuItemId,
-          qty: item.qty,
-        })),
-      );
-      setReorderOrder(order);
+    async (order) => {
+      if (!canReorderOrder(order)) return;
+      const full = await withItems(order);
+      if (!full) return;
+      if (currentMenu().status !== "ready") {
+        const menu = await loadMenu();
+        if (menu.status !== "ready") {
+          showToast("We couldn't load today's menu. Try again.", "error");
+          return;
+        }
+      }
+      reorderItems(getReorderEntries(full));
+      setReorderOrder(full);
     },
-    [reorderItems],
+    [withItems, reorderItems, showToast],
+  );
+
+  // Pay for an order still awaiting payment: the same Paystack checkout
+  // again (POST /orders/{code}/pay returns it while it's still open).
+  const handlePay = useCallback(
+    async (order) => {
+      if (!canPayOrder(order) || payingId) return;
+      setPayingId(order.id);
+      try {
+        const checkout = await startPayment(order.id);
+        window.location.assign(checkout.authorizationUrl);
+      } catch (error) {
+        setPayingId(null);
+        if (isApiError(error, "ORDER_NOT_PAYABLE")) {
+          showToast("This order can't be paid any more.", "error");
+          loadDetail?.(order.id);
+        } else if (isApiError(error, "PAYMENT_IN_PROGRESS")) {
+          showToast("Your payment is being set up. Try again in a moment.");
+        } else if (isApiError(error, "DEPENDENCY_UNAVAILABLE")) {
+          showToast("Our payment partner isn't responding. Try again soon.", "error");
+        } else {
+          showToast("We couldn't start the payment. Try again.", "error");
+        }
+      }
+    },
+    [payingId, showToast, loadDetail],
   );
 
   const handleGoToBag = useCallback(() => {
@@ -251,6 +243,7 @@ const useOrderHistory = ({
     (report) => {
       if (!reportOrder) return;
       // Same message format and sender as Help > Report an issue.
+      // TODO (API): reports go to WhatsApp; there's no report endpoint.
       const { ok } = sendReport({
         intro: `Hi e'sweet, I'd like to report an issue with order ${reportOrder.id}.`,
         fields: [
@@ -278,9 +271,19 @@ const useOrderHistory = ({
             onShare: handleShare,
             onReport: handleReport,
             onReorder: handleReorder,
+            onPay: handlePay,
+            paying: payingId === selectedOrder.id,
           }
         : null,
-    [selectedOrder, handleDownload, handleShare, handleReport, handleReorder],
+    [
+      selectedOrder,
+      handleDownload,
+      handleShare,
+      handleReport,
+      handleReorder,
+      handlePay,
+      payingId,
+    ],
   );
 
   return {
@@ -297,11 +300,12 @@ const useOrderHistory = ({
     handleSelect,
     handleTrack,
     trackingOrder,
+    trackingId,
     closeTracking,
-    handleCollect,
     handleDownload,
     handleShare,
     handleReorder,
+    handlePay,
     handleGoToBag,
     handleBrowseMenu,
     handleReport,

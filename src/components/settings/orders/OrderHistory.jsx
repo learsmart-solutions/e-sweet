@@ -29,6 +29,7 @@ const OrderHistory = ({
   onTrack,
   onCollect,
   onReorder,
+  notFoundCode = null,
 }) => {
   const desktop = layout === "desktop";
   const retry = onRetry;
@@ -49,7 +50,20 @@ const OrderHistory = ({
 
   if (loading) return <OrderHistorySkeleton desktop={desktop} />;
 
-  const banner = stale && <OfflineBanner desktop={desktop} />;
+  const banner = (
+    <>
+      {stale && <OfflineBanner desktop={desktop} />}
+      {notFoundCode && (
+        <p
+          role="status"
+          className="rounded-[16px] bg-cream-light p-4 text-[14px] text-ink"
+        >
+          We couldn&rsquo;t find order {notFoundCode} on your account. Check
+          the link, or pick an order below.
+        </p>
+      )}
+    </>
+  );
 
   if (orders.length === 0) {
     return (

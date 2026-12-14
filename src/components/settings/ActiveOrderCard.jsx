@@ -12,11 +12,12 @@ import truckIcon from "../../assets/icons/settings/truck.svg";
 //   collectable: true, // on its way: show the green Collected button
 // }
 //
-// Settings renders this card for the newest order still in its active
-// window (lib/orders isOrderActive). One bar per stage: Order received →
-// Preparing order → Order on its way → Order collected. "Track order" opens
-// the tracker and turns into the green Collected button once the order is
-// on its way, the same as on Order history.
+// Settings renders this card for the newest order the API reports in the
+// kitchen or on its way (received, preparing, ready, out_for_delivery). One
+// bar per stage: Order received → Preparing order → Order on its way →
+// Order collected. "Track order" opens the tracker. (The green Collected
+// button is off until the API lets customers confirm it: orderUtils
+// canCollectOrder.)
 const ActiveOrderCard = ({ order, onTrack, onCollect }) => {
   const totalSteps = order.totalSteps ?? 3;
 
