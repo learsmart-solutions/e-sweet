@@ -2,22 +2,93 @@ import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Link, navigate } from "../../lib/router";
 import { formatNaira, useStore } from "../../context/StoreContext";
-import WhatsAppIcon from "../WhatsAppIcon";
-import { WHATSAPP_CONTACT_LABEL, whatsappLink } from "../../lib/whatsapp";
-import { createOrderCode } from "../../lib/orderCode";
-import { DELIVERY_FEE } from "../../lib/delivery";
-import { TAKEAWAY_PACK_FEE } from "../../lib/pricing";
 import SchedulePicker from "./SchedulePicker";
-import {
-  couponLabel,
-  isCouponReady,
-  minOrderText,
-} from "../../lib/referrals";
+import { AddressModal } from "../settings/SavedAddresses";
 import { buildKitchenNote, readFoodPreferences } from "../../lib/foodPreferences";
+import { getPhoneError, normalizePhone } from "../../lib/validation";
+import { isApiError, ServerUnavailableError } from "../../lib/api";
+import { OfflineError } from "../../lib/request";
+import { loadMenu } from "../../lib/menu";
+import { formatKobo } from "../../lib/money";
+import {
+  newIdempotencyKey,
+  placeOrder,
+  startPayment,
+  toDeliveryAddress,
+} from "../../lib/orders";
 import {
   clearJustSignedIn,
   peekJustSignedIn,
 } from "../auth/signedInNotice";
+
+// TODO (API): POST /orders takes no time ("ASAP only at launch"), so a
+// scheduled order can't be placed yet. The picker stays, switched off, until
+// the API takes a scheduledFor; turning this on without that would promise
+// a time the kitchen never sees.
+const SCHEDULING_ENABLED = false;
+
+// The API's limit on the kitchen note.
+const KITCHEN_NOTE_MAX = 300;
+
+// One checkout attempt: the Idempotency-Key and the body it was sent with.
+// Kept for the session, so a retry of the same order (a dropped connection,
+// a reload, a second tap) reuses the key and the API returns the order it
+// already placed instead of a duplicate. A changed bag is a new order and
+// gets a new key (the API refuses a key reused with another body).
+const ATTEMPT_KEY = "esweet-checkout-attempt";
+
+const readAttempt = () => {
+  try {
+    return JSON.parse(window.sessionStorage.getItem(ATTEMPT_KEY) || "null");
+  } catch {
+    return null;
+  }
+};
+
+const saveAttempt = (attempt) => {
+  try {
+    if (attempt) window.sessionStorage.setItem(ATTEMPT_KEY, JSON.stringify(attempt));
+    else window.sessionStorage.removeItem(ATTEMPT_KEY);
+  } catch {
+    // Without storage a retry after a reload gets a new key; a retry in
+    // this visit still reuses `attempt` from the caller.
+  }
+};
+
+const keyFor = (bodyJson) => {
+  const previous = readAttempt();
+  if (previous?.body === bodyJson && previous.key) return previous.key;
+  const attempt = { key: newIdempotencyKey(), body: bodyJson };
+  saveAttempt(attempt);
+  return attempt.key;
+};
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// PAYMENT_IN_PROGRESS means another tap is setting up this order's checkout
+// right now; the API asks to try again in a moment.
+const startPaymentWithRetry = async (code, tries = 3) => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await startPayment(code);
+    } catch (error) {
+      if (!isApiError(error, "PAYMENT_IN_PROGRESS") || attempt >= tries) throw error;
+      await wait(1500);
+    }
+  }
+};
+
+// What a failed request means to the customer, for errors that aren't
+// about one field.
+const connectionMessage = (error) => {
+  if (error instanceof OfflineError) {
+    return "You're offline. Check your connection and try again.";
+  }
+  if (error instanceof ServerUnavailableError) {
+    return "We can't reach e'sweet right now. Try again in a moment.";
+  }
+  return null;
+};
 
 const ArrowLeft = () => (
   <svg viewBox="0 0 24 24" className="h-[19px] w-[19px]" aria-hidden="true">
@@ -133,40 +204,127 @@ const SummaryLine = ({ label, value, strong = false }) => (
   </div>
 );
 
+
+// The bag's price lines, all from the server's quote. Before checkout the
+// total is food and packs; at checkout it's the quote's own total, delivery
+// (and any discount the server gives) included.
+const QuoteSummary = ({ quote, isCheckout }) => {
+  const shown = quote.shown;
+  if (!shown) {
+    return (
+      <p className="text-[12.5px] text-ink/50" role="status">
+        {quote.loading ? "Getting today's prices…" : "No price yet."}
+      </p>
+    );
+  }
+  const total = isCheckout
+    ? shown.totalKobo
+    : shown.subtotalKobo + shown.packFeeKobo;
+  return (
+    <div
+      className={`space-y-1.5 text-[12.5px] transition-opacity ${
+        quote.data ? "" : "opacity-50"
+      }`}
+      aria-busy={quote.loading}
+    >
+      <SummaryLine label="Subtotal" value={formatKobo(shown.subtotalKobo)} />
+      {shown.packCount > 0 && (
+        <SummaryLine
+          label={`Take-away packs × ${shown.packCount}`}
+          value={formatKobo(shown.packFeeKobo)}
+        />
+      )}
+      {isCheckout && (
+        <SummaryLine
+          label="Delivery"
+          value={
+            shown.deliveryFeeKobo === 0
+              ? "Free"
+              : formatKobo(shown.deliveryFeeKobo)
+          }
+        />
+      )}
+      {isCheckout && shown.discountKobo > 0 && (
+        <SummaryLine
+          label="Discount"
+          value={`−${formatKobo(shown.discountKobo)}`}
+        />
+      )}
+      <div className="mt-2 border-t border-dashed border-ink/15 pt-2.5">
+        <SummaryLine label="Total" value={formatKobo(total)} strong />
+      </div>
+    </div>
+  );
+};
+
+// Why the bag can't be priced (and so can't be checked out), from the
+// quote's error. The API's own messages are written for customers.
+const quoteProblem = (error) => {
+  if (!error) return null;
+  const connection = connectionMessage(error);
+  if (connection) {
+    return { message: `We couldn't price your bag. ${connection}`, retry: true };
+  }
+  if (isApiError(error, "STORE_CLOSED", "ITEM_UNAVAILABLE")) {
+    return { message: error.message, retry: false };
+  }
+  if (isApiError(error, "VALIDATION_ERROR")) {
+    // field "items": the bag is too large for one order.
+    return {
+      message:
+        error.field === "items"
+          ? error.message
+          : "Something in your bag isn't right. Remove an item and try again.",
+      retry: false,
+    };
+  }
+  return { message: "We couldn't price your bag. Try again.", retry: true };
+};
+
+const savedAddressText = (address) =>
+  [address.street, address.area].filter(Boolean).join(", ");
+
+const errorBoxClass =
+  "mt-3 rounded-xl bg-tomato/[0.07] px-3.5 py-2.5 text-[12px] font-semibold leading-[1.45] text-tomato";
+
 const BagDrawer = ({ open, step = "order", onClose }) => {
   const {
     user,
+    cart,
     cartEntries,
     cartCount,
-    packCount,
-    subtotal,
-    packs,
     addItem,
     removeItem,
     clearCart,
-    addOrder,
-    coupons,
-    redeemCoupon,
+    fulfilment,
+    setFulfilment,
+    kitchenNote,
+    setKitchenNote,
+    quote,
+    menu,
+    addresses,
+    addAddress,
+    refreshOrders,
   } = useStore();
-  const [fulfilment, setFulfilment] = useState("delivery");
   const [when, setWhen] = useState("asap");
   const [scheduledAt, setScheduledAt] = useState(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [address, setAddress] = useState("");
+  // The saved address the order goes to; the default one to start with.
+  const [addressId, setAddressId] = useState(null);
+  const [addressFormOpen, setAddressFormOpen] = useState(false);
   const [phone, setPhone] = useState(user?.phone || "");
-  // Signed-in customers start with their saved Food preferences (kitchen
-  // note and allergies); they can still edit the note for this order.
-  const [note, setNote] = useState(() =>
-    user ? buildKitchenNote(readFoodPreferences(user.email)) : "",
-  );
   const [errors, setErrors] = useState({});
-  const [placed, setPlaced] = useState(false);
-  const [placedTotal, setPlacedTotal] = useState(0);
-  const [placedTime, setPlacedTime] = useState("");
-  const [orderCode, setOrderCode] = useState("");
-  // "auto" applies the best coupon the order qualifies for, "none" applies
-  // nothing, otherwise it's the id the customer picked.
-  const [couponChoice, setCouponChoice] = useState("auto");
+  // "placing" while POST /orders runs, "paying" while the Paystack checkout
+  // is set up and while the browser leaves for it.
+  const [submitting, setSubmitting] = useState(null);
+  // A problem with the order as a whole (store closed, Paystack down, …).
+  const [formError, setFormError] = useState(null);
+
+  // Signed-in customers start with their saved Food preferences (kitchen
+  // note and allergies) until they edit the note for this order.
+  const note =
+    kitchenNote ??
+    (user ? buildKitchenNote(readFoodPreferences(user.email)) : "");
 
   const isCheckout = step === "checkout";
   // Back from signing in at checkout (Figma 6d): say the bag was kept.
@@ -182,50 +340,42 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
   // Checkout needs a signed-in customer with a complete profile (name and
   // phone); otherwise the sign-in pop-up opens at the step still missing.
   const readyToOrder = Boolean(user?.profileComplete);
-  const orderTotal = subtotal + packs;
-  const deliveryFee =
-    isCheckout && fulfilment === "delivery" ? DELIVERY_FEE : 0;
 
-  // Coupons don't stack: one per order, picked here.
-  const readyCoupons = coupons.filter(isCouponReady);
-  const qualifies = (coupon) => orderTotal >= coupon.minOrder;
-  const bestCoupon =
-    readyCoupons
-      .filter(qualifies)
-      .sort((a, b) => b.amount - a.amount)[0] ?? null;
-  const appliedCoupon =
-    couponChoice === "auto"
-      ? bestCoupon
-      : (readyCoupons.find(
-          (coupon) => coupon.id === couponChoice && qualifies(coupon),
-        ) ?? null);
-  const discount =
-    isCheckout && appliedCoupon
-      ? Math.min(appliedCoupon.amount, orderTotal)
-      : 0;
-  const total = orderTotal - discount + deliveryFee;
-  const orderWhatsAppHref = orderCode
-    ? whatsappLink(
-        `Hi e'sweet ${WHATSAPP_CONTACT_LABEL.toLowerCase()}! I just placed order ${orderCode}. I'd like to confirm it.`,
-      )
-    : null;
+  const selectedAddress =
+    addresses.find((address) => address.id === addressId) ??
+    addresses.find((address) => address.isDefault) ??
+    addresses[0] ??
+    null;
+
+  // Items the menu says are sold out, or the quote refused.
+  const unavailableIds = new Set(
+    cartEntries
+      .filter((item) => item.soldOut)
+      .map((item) => item.id)
+      .concat(quote.unavailableId ? [quote.unavailableId] : []),
+  );
+  const problem = quoteProblem(quote.error);
+  // The bag holds items the menu hasn't shown yet (still loading, or it
+  // couldn't load), so there's nothing to list or price.
+  const menuPending = cartCount > 0 && cartEntries.length === 0;
+  const busy = Boolean(submitting);
+  const canContinue = Boolean(quote.data) && !busy;
+  const deliveryFeeKobo =
+    quote.shown?.deliveryFeeKobo || menu.store?.deliveryFeeKobo;
 
   useEffect(() => {
     if (!open) return undefined;
     const onKeyDown = (event) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || addressFormOpen) return;
       if (scheduleOpen) setScheduleOpen(false);
-      else onClose();
+      else if (!busy) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose, scheduleOpen]);
+  }, [open, onClose, scheduleOpen, addressFormOpen, busy]);
 
   useEffect(() => {
-    if (!open) {
-      setPlaced(false);
-      setScheduleOpen(false);
-    }
+    if (!open) setScheduleOpen(false);
   }, [open]);
 
   const goBack = () => {
@@ -234,7 +384,7 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
   };
 
   const goToCheckout = () => {
-    if (!cartCount) return;
+    if (!cartCount || !quote.data) return;
     if (!readyToOrder) {
       navigate("/checkout-auth?next=checkout", { scroll: false });
       return;
@@ -242,107 +392,158 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
     navigate("/checkout", { scroll: false });
   };
 
+  const setFieldError = (field, message) =>
+    setErrors((current) => ({ ...current, [field]: message }));
+
+  const clearError = (field) => {
+    if (errors[field]) setFieldError(field, "");
+  };
+
   const validateCheckout = () => {
     const nextErrors = {};
-
-    if (fulfilment === "delivery" && !address.trim()) {
-      nextErrors.address = "Enter your delivery address.";
+    if (fulfilment === "delivery" && !selectedAddress) {
+      nextErrors.address = "Add the address we should deliver to.";
     }
-
-    const phoneDigits = phone.replace(/[^\d+]/g, "");
-    if (!phoneDigits) {
-      nextErrors.phone = "Enter your phone number.";
-    } else if (!/^\+?\d{10,15}$/.test(phoneDigits)) {
-      nextErrors.phone = "Enter a valid phone number.";
+    const phoneError = getPhoneError(phone);
+    if (phoneError) nextErrors.phone = phoneError;
+    if (note.trim().length > KITCHEN_NOTE_MAX) {
+      nextErrors.note = `Keep the kitchen note under ${KITCHEN_NOTE_MAX} characters.`;
     }
-
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
 
-  // The applied coupon and total come in from the click handler so this
-  // handler never reads stale render-time coupon state.
-  const placeOrder = (coupon, orderTotalDue) => {
-    if (!cartCount) return;
+  // POST /orders' body: only what the customer chose. The server prices it.
+  const buildOrderBody = () => {
+    const body = { fulfilmentType: fulfilment, items: quote.lines };
+    if (fulfilment === "delivery") {
+      body.address = toDeliveryAddress(selectedAddress);
+    }
+    // The server uses the profile's phone unless the order gives another,
+    // so it's sent only when the customer changed it here.
+    if (normalizePhone(phone) !== normalizePhone(user?.phone || "")) {
+      body.phone = phone.trim();
+    }
+    const trimmedNote = note.trim();
+    if (trimmedNote) body.kitchenNote = trimmedNote;
+    return body;
+  };
+
+  // Shows a POST /orders or /pay error where it belongs. `code` is the
+  // order's, when it was placed before the error.
+  const showOrderError = (error, code) => {
+    const connection = connectionMessage(error);
+    if (connection) {
+      setFormError(connection);
+      return;
+    }
+    if (isApiError(error, "UNAUTHENTICATED", "PROFILE_INCOMPLETE")) {
+      // Signed out meanwhile, or the profile lost its name or phone: the
+      // sign-in pop-up opens at the missing step and comes back here.
+      navigate("/checkout-auth?next=checkout", { scroll: false });
+      return;
+    }
+    if (isApiError(error, "INVALID_PHONE")) {
+      setFieldError("phone", error.message);
+      return;
+    }
+    if (isApiError(error, "VALIDATION_ERROR")) {
+      const field = error.field || "";
+      if (field.startsWith("address")) {
+        setFieldError(
+          "address",
+          "This address is missing something or is too long. Edit it in Saved addresses, or add another.",
+        );
+      } else if (field === "phone") {
+        setFieldError("phone", error.message);
+      } else if (field === "kitchenNote") {
+        setFieldError("note", error.message);
+      } else {
+        setFormError(error.message);
+      }
+      return;
+    }
+    if (isApiError(error, "STORE_CLOSED")) {
+      loadMenu();
+      setFormError(error.message);
+      return;
+    }
+    if (isApiError(error, "ITEM_UNAVAILABLE")) {
+      // Back to the bag, where the fresh quote marks the item.
+      loadMenu();
+      quote.retry();
+      navigate("/bag", { scroll: false });
+      return;
+    }
+    if (isApiError(error, "IDEMPOTENCY_KEY_REUSED")) {
+      saveAttempt(null);
+      setFormError(
+        "Your bag changed while we were placing the order. Check it and try again.",
+      );
+      return;
+    }
+    if (isApiError(error, "PAYMENT_IN_PROGRESS")) {
+      setFormError("We're still setting up your payment. Try again in a moment.");
+      return;
+    }
+    if (isApiError(error, "ORDER_NOT_PAYABLE")) {
+      // The order this attempt placed can't be paid any more (it expired,
+      // or it's paid already): the next tap places a new one.
+      saveAttempt(null);
+      setFormError(
+        code
+          ? `Order ${code} can't be paid any more. Check Order history, or place the order again.`
+          : "This order can't be paid any more. Place it again.",
+      );
+      return;
+    }
+    if (isApiError(error, "DEPENDENCY_UNAVAILABLE")) {
+      setFormError(
+        "Our payment partner isn't responding. Your order is saved; try again in a moment.",
+      );
+      return;
+    }
+    if (isApiError(error, "RATE_LIMITED")) {
+      setFormError("Too many tries. Wait a minute, then try again.");
+      return;
+    }
+    setFormError(error?.message || "Something went wrong. Try again.");
+  };
+
+  // Places the order, starts its Paystack checkout and sends the browser
+  // there. Paystack brings the customer back to the order's page, which
+  // confirms the payment (PaymentReturn in Settings).
+  const placeOrderAndPay = async () => {
+    if (!cartCount || busy || !quote.data) return;
     if (!readyToOrder) {
       navigate("/checkout-auth?next=checkout", { scroll: false });
       return;
     }
     if (!validateCheckout()) return;
-    let slotDate = null;
-    if (when === "schedule") {
-      if (!scheduledAt) {
-        setScheduleOpen(true);
-        return;
-      }
-      const [hour, minute] = scheduledAt.time.split(":").map(Number);
-      slotDate = new Date(scheduledAt.date);
-      slotDate.setHours(hour, minute, 0, 0);
-      const cutoff = new Date(Date.now() + 30 * 60 * 1000);
-      if (slotDate < cutoff) {
-        setScheduledAt(null);
-        setScheduleOpen(true);
-        return;
-      }
+    // Never true while SCHEDULING_ENABLED is false: there is no time to send.
+    if (when === "schedule") return;
+
+    setFormError(null);
+    const body = buildOrderBody();
+    const key = keyFor(JSON.stringify(body));
+    let code = null;
+    try {
+      setSubmitting("placing");
+      const order = await placeOrder(body, key);
+      code = order.code;
+      refreshOrders();
+      setSubmitting("paying");
+      const checkout = await startPaymentWithRetry(code);
+      // Placed, and its checkout is ready: the bag's job is done. If the
+      // customer leaves Paystack without paying, the order's page lets
+      // them pay again until it expires.
+      saveAttempt(null);
+      clearCart();
+      window.location.assign(checkout.authorizationUrl);
+    } catch (error) {
+      setSubmitting(null);
+      showOrderError(error, code);
     }
-    const ready = new Date(Date.now() + 20 * 60 * 1000);
-    setPlacedTime(
-      when === "schedule" && scheduledAt
-        ? scheduledAt.sentence
-        : ready.toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-    );
-    const code = createOrderCode();
-    if (coupon) redeemCoupon(coupon.id, code);
-
-    // Save the order for Settings → Order history before the cart is
-    // cleared. Fields match what components/settings/orders reads; the
-    // stage ("received") is set by saveOrder in lib/orders.
-    const placedAt = new Date();
-    const pad = (value) => String(value).padStart(2, "0");
-    addOrder({
-      id: code,
-      date: `${placedAt.getFullYear()}-${pad(placedAt.getMonth() + 1)}-${pad(
-        placedAt.getDate(),
-      )}`,
-      time: placedAt.toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-      placedAt: placedAt.toISOString(),
-      // The slot as a time, so the order counts as active around it, and
-      // the customer's wording of it for display.
-      scheduledAt: slotDate ? slotDate.toISOString() : null,
-      scheduledFor: slotDate && scheduledAt ? scheduledAt.sentence : "",
-      type: fulfilment === "delivery" ? "Delivery" : "Pickup",
-      items: cartEntries.map((item) => ({
-        menuItemId: item.id,
-        name: item.name,
-        qty: item.quantity,
-        unitPrice: Number(item.price || 0),
-      })),
-      packCount,
-      // The fee at the time of the order, so old receipts stay right if
-      // the pack price changes.
-      packUnitFee: TAKEAWAY_PACK_FEE,
-      packFee: packs,
-      deliveryFee: fulfilment === "delivery" ? DELIVERY_FEE : 0,
-      discount: coupon ? Math.min(coupon.amount, subtotal + packs) : 0,
-      couponId: coupon?.id ?? null,
-      total: Number(orderTotalDue || 0),
-      address: fulfilment === "delivery" ? address.trim() : "Pickup",
-      phone: phone.trim(),
-      payment: "Pay online",
-      kitchenNote: note.trim(),
-    });
-
-    setCouponChoice("auto");
-    setOrderCode(code);
-    setPlacedTotal(orderTotalDue);
-    setPlaced(true);
-    clearCart();
   };
 
   const emptyState = (
@@ -367,123 +568,41 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
     </div>
   );
 
-  if (placed) {
-    return (
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            className="fixed inset-0 z-[110] flex items-center justify-center bg-ink/30 p-4 backdrop-blur-[3px]"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            onClick={onClose}
+  const menuState = (
+    <div className="py-14 text-center" role="status">
+      {menu.status === "offline" || menu.status === "unavailable" ? (
+        <>
+          <p className="text-[13px] text-ink/60">
+            {menu.status === "offline"
+              ? "You're offline, so we can't show your bag yet."
+              : "We can't reach e'sweet right now, so we can't show your bag yet."}
+          </p>
+          <button
+            type="button"
+            onClick={menu.retry}
+            className="mt-4 rounded-full bg-ink px-5 py-2.5 text-[13px] font-bold text-cream"
           >
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="order-placed-title"
-              initial={{ opacity: 0, y: 18, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: 0.24, ease: [0.2, 0.75, 0.2, 1] }}
-              onClick={(event) => event.stopPropagation()}
-              className="max-h-[calc(100svh-2rem)] w-full max-w-[440px] overflow-y-auto rounded-[20px] bg-cream-light px-6 py-6 text-center shadow-[0_30px_80px_rgba(30,20,10,0.28)]"
-            >
-              <div className="relative mx-auto h-[86px] w-full max-w-[300px]">
-                <span className="absolute left-3 top-6 h-1.5 w-4 -rotate-[18deg] rounded-full bg-gold" />
-                <span className="absolute left-12 top-1 h-1.5 w-4 rotate-[24deg] rounded-full bg-tomato" />
-                <span className="absolute left-20 top-8 h-1.5 w-3 rotate-[42deg] rounded-full bg-ink" />
-                <span className="absolute right-3 top-6 h-1.5 w-4 rotate-[18deg] rounded-full bg-gold" />
-                <span className="absolute right-12 top-1 h-1.5 w-4 -rotate-[24deg] rounded-full bg-tomato" />
-                <span className="absolute right-20 top-8 h-1.5 w-3 -rotate-[42deg] rounded-full bg-ink" />
-                <span className="absolute left-1 top-12 h-1.5 w-3 rotate-[10deg] rounded-full bg-tomato" />
-                <span className="absolute right-1 top-12 h-1.5 w-3 -rotate-[10deg] rounded-full bg-gold" />
-                <span className="absolute left-1/2 top-0 grid h-[72px] w-[72px] -translate-x-1/2 place-items-center rounded-full bg-tomato text-[34px] font-black text-white shadow-[0_8px_0_#a5130c]">
-                  ✓
-                </span>
-              </div>
+            Try again
+          </button>
+        </>
+      ) : (
+        <p className="text-[13px] text-ink/50">Loading your bag…</p>
+      )}
+    </div>
+  );
 
-              <h2
-                id="order-placed-title"
-                className="mt-2 font-display text-[30px] font-black tracking-[-0.05em] text-ink"
-              >
-                Order placed!
-              </h2>
-              <p className="mx-auto mt-2 max-w-[320px] text-[13px] leading-[1.55] text-ink/55">
-                {when === "schedule" && scheduledAt
-                  ? fulfilment === "delivery"
-                    ? `We'll ride it to you ${placedTime}.`
-                    : `It'll be ready at the window ${placedTime}.`
-                  : fulfilment === "delivery"
-                    ? `We'll ride it to you around ${placedTime}.`
-                    : `It'll be ready at the window around ${placedTime}.`}{" "}
-                Total {formatNaira(placedTotal)}.
-              </p>
+  const submitLabel =
+    submitting === "placing"
+      ? "Placing your order…"
+      : submitting === "paying"
+        ? "Taking you to payment…"
+        : quote.data
+          ? `Place order & pay · ${formatKobo(quote.data.totalKobo)}`
+          : "Place order & pay";
 
-              <div className="mt-5 rounded-2xl border border-dashed border-[#e7b56a] bg-cream px-5 py-3">
-                <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-ink/40">
-                  Order code
-                </p>
-                <p className="mt-1 font-display text-[30px] font-black leading-none tracking-[-0.04em] text-tomato">
-                  {orderCode}
-                </p>
-              </div>
-
-              <div className="mt-5 flex items-start">
-                {["Received", "Cooking", "On the way"].map((label, index) => (
-                  <div
-                    key={label}
-                    className="flex flex-1 flex-col items-center"
-                  >
-                    <div className="flex w-full items-center">
-                      <span
-                        className={`h-0.5 flex-1 ${
-                          index === 0 ? "bg-transparent" : "bg-tomato"
-                        }`}
-                      />
-                      <span
-                        className={`h-3 w-3 shrink-0 rounded-full ${
-                          index < 2 ? "bg-tomato" : "bg-sand"
-                        }`}
-                      />
-                      <span
-                        className={`h-0.5 flex-1 ${
-                          index === 2 ? "bg-transparent" : "bg-tomato"
-                        }`}
-                      />
-                    </div>
-                    <span className="mt-2 text-[11px] font-semibold text-ink/65">
-                      {label}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              {orderWhatsAppHref && (
-                <a
-                  href={orderWhatsAppHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3.5 text-[14px] font-bold text-white shadow-[0_4px_0_#128c4b] transition-transform duration-200 hover:-translate-y-0.5 hover:bg-[#1ebe5a] active:translate-y-0"
-                >
-                  <WhatsAppIcon className="h-5 w-5" />
-                  Send order code to customer care
-                </a>
-              )}
-
-              <button
-                type="button"
-                onClick={onClose}
-                className="mt-3 w-full rounded-xl bg-ink px-5 py-3.5 text-[14px] font-bold text-cream transition-transform duration-200 hover:-translate-y-0.5 hover:bg-black active:translate-y-0"
-              >
-                Back to the menu
-              </button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    );
-  }
+  const removeAll = (id) => {
+    for (let count = cart[id] || 0; count > 0; count -= 1) removeItem(id);
+  };
 
   return (
     <>
@@ -495,7 +614,7 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            onClick={onClose}
+            onClick={busy ? undefined : onClose}
           >
             <motion.aside
               role="dialog"
@@ -522,6 +641,7 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
                   <button
                     type="button"
                     onClick={goBack}
+                    disabled={busy}
                     aria-label="Back to your order"
                     className="grid h-9 w-9 place-items-center rounded-full text-ink/65 transition-colors hover:bg-cream hover:text-ink"
                   >
@@ -537,6 +657,7 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
                 <button
                   type="button"
                   onClick={onClose}
+                  disabled={busy}
                   aria-label="Close bag"
                   className="ml-auto grid h-9 w-9 place-items-center rounded-full border border-ink/15 text-ink/65 transition-colors hover:bg-cream hover:text-ink"
                 >
@@ -544,348 +665,384 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
                 </button>
               </div>
 
-              <>
-                <div className="flex-1 overflow-y-auto px-5 py-5">
-                  {cartCount === 0 ? (
-                    emptyState
-                  ) : isCheckout ? (
-                    <div className="space-y-5">
-                      <section>
-                        <h3 className="text-[12px] font-bold text-ink">
-                          How do you want it?
-                        </h3>
-                        <div className="mt-2 grid grid-cols-2 gap-2.5">
-                          <OptionCard
-                            selected={fulfilment === "pickup"}
-                            onClick={() => {
-                              setFulfilment("pickup");
-                              if (errors.address) {
-                                setErrors((current) => ({
-                                  ...current,
-                                  address: "",
-                                }));
-                              }
-                            }}
-                            title="Pickup"
-                            detail="At the window · free"
-                          />
-                          <OptionCard
-                            selected={fulfilment === "delivery"}
-                            onClick={() => setFulfilment("delivery")}
-                            title="Delivery"
-                            detail={
-                              DELIVERY_FEE === 0
+              <div className="flex-1 overflow-y-auto px-5 py-5">
+                {cartCount === 0 ? (
+                  emptyState
+                ) : menuPending ? (
+                  menuState
+                ) : isCheckout ? (
+                  <div className="space-y-5">
+                    <section>
+                      <h3 className="text-[12px] font-bold text-ink">
+                        How do you want it?
+                      </h3>
+                      <div className="mt-2 grid grid-cols-2 gap-2.5">
+                        <OptionCard
+                          selected={fulfilment === "pickup"}
+                          disabled={busy}
+                          onClick={() => {
+                            setFulfilment("pickup");
+                            clearError("address");
+                          }}
+                          title="Pickup"
+                          detail="At the window · free"
+                        />
+                        <OptionCard
+                          selected={fulfilment === "delivery"}
+                          disabled={busy}
+                          onClick={() => setFulfilment("delivery")}
+                          title="Delivery"
+                          detail={
+                            deliveryFeeKobo === undefined
+                              ? "To your door"
+                              : deliveryFeeKobo === 0
                                 ? "Free for now"
-                                : formatNaira(DELIVERY_FEE)
-                            }
-                          />
-                        </div>
-                      </section>
+                                : formatKobo(deliveryFeeKobo)
+                          }
+                        />
+                      </div>
+                    </section>
 
-                      <section>
-                        <h3 className="text-[12px] font-bold text-ink">
-                          When?
-                        </h3>
-                        <div className="mt-2 grid grid-cols-2 gap-2.5">
-                          <OptionCard
-                            selected={when === "asap"}
-                            onClick={() => setWhen("asap")}
-                            title="ASAP"
-                            detail="~15–20 min"
-                          />
-                          <OptionCard
-                            selected={when === "schedule"}
-                            onClick={() => setScheduleOpen(true)}
-                            title="Schedule"
-                            detail={
-                              when === "schedule" && scheduledAt
+                    <section>
+                      <h3 className="text-[12px] font-bold text-ink">When?</h3>
+                      <div className="mt-2 grid grid-cols-2 gap-2.5">
+                        <OptionCard
+                          selected={when === "asap"}
+                          onClick={() => setWhen("asap")}
+                          title="ASAP"
+                          detail="~15–20 min"
+                        />
+                        <OptionCard
+                          selected={when === "schedule"}
+                          disabled={!SCHEDULING_ENABLED}
+                          onClick={() => setScheduleOpen(true)}
+                          title="Schedule"
+                          detail={
+                            !SCHEDULING_ENABLED
+                              ? "Coming soon"
+                              : when === "schedule" && scheduledAt
                                 ? scheduledAt.label
                                 : "Pick a time"
-                            }
-                          />
-                        </div>
-                      </section>
-
-                      {fulfilment === "delivery" && (
-                        <section>
-                          <label
-                            htmlFor="checkout-address"
-                            className="text-[12px] font-bold text-ink"
-                          >
-                            Delivery address
-                          </label>
-                          <textarea
-                            id="checkout-address"
-                            value={address}
-                            onChange={(event) => {
-                              setAddress(event.target.value);
-                              if (errors.address) {
-                                setErrors((current) => ({
-                                  ...current,
-                                  address: "",
-                                }));
-                              }
-                            }}
-                            placeholder="Enter your delivery address"
-                            autoComplete="street-address"
-                            rows={3}
-                            required
-                            aria-invalid={Boolean(errors.address)}
-                            aria-describedby={
-                              errors.address
-                                ? "checkout-address-error"
-                                : undefined
-                            }
-                            className={`mt-2 w-full resize-none rounded-xl border bg-cream-light px-3.5 py-3 text-[13px] leading-[1.5] text-ink outline-none transition-colors placeholder:text-ink/30 focus:ring-1 focus:ring-tomato ${
-                              errors.address
-                                ? "border-tomato"
-                                : "border-ink/15 focus:border-tomato"
-                            }`}
-                          />
-                          {errors.address && (
-                            <p
-                              id="checkout-address-error"
-                              role="alert"
-                              className="mt-1.5 text-[11px] font-semibold text-tomato"
-                            >
-                              {errors.address}
-                            </p>
-                          )}
-                        </section>
-                      )}
-
-                      <section>
-                        <label
-                          htmlFor="checkout-phone"
-                          className="text-[12px] font-bold text-ink"
-                        >
-                          Phone number
-                        </label>
-                        <input
-                          id="checkout-phone"
-                          value={phone}
-                          onChange={(event) => {
-                            setPhone(event.target.value);
-                            if (errors.phone) {
-                              setErrors((current) => ({
-                                ...current,
-                                phone: "",
-                              }));
-                            }
-                          }}
-                          placeholder="Enter your phone number"
-                          autoComplete="tel"
-                          inputMode="tel"
-                          required
-                          aria-invalid={Boolean(errors.phone)}
-                          aria-describedby={
-                            errors.phone ? "checkout-phone-error" : undefined
                           }
-                          className={`mt-2 h-11 w-full rounded-xl border bg-cream-light px-3.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink/30 focus:ring-1 focus:ring-tomato ${
-                            errors.phone
-                              ? "border-tomato"
-                              : "border-ink/15 focus:border-tomato"
-                          }`}
                         />
-                        {errors.phone && (
+                      </div>
+                    </section>
+
+                    {fulfilment === "delivery" && (
+                      <section>
+                        <div className="flex items-baseline justify-between gap-3">
+                          <h3 className="text-[12px] font-bold text-ink">
+                            Delivery address
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => setAddressFormOpen(true)}
+                            disabled={busy}
+                            className="text-[11px] font-bold text-tomato hover:underline"
+                          >
+                            + Add address
+                          </button>
+                        </div>
+                        {/* Saved addresses are kept on this device for now
+                            (TODO (API): /me/addresses); the order keeps its
+                            own copy of the one picked here. */}
+                        {addresses.length > 0 ? (
+                          <div className="mt-2 grid gap-2.5">
+                            {addresses.map((address) => (
+                              <OptionCard
+                                key={address.id}
+                                radio
+                                disabled={busy}
+                                selected={selectedAddress?.id === address.id}
+                                onClick={() => {
+                                  setAddressId(address.id);
+                                  clearError("address");
+                                }}
+                                title={address.label || "Address"}
+                                detail={[savedAddressText(address), address.landmark]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              />
+                            ))}
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setAddressFormOpen(true)}
+                            className={`mt-2 w-full rounded-xl border border-dashed px-3.5 py-3 text-left text-[13px] font-semibold text-ink/60 ${
+                              errors.address ? "border-tomato" : "border-ink/25"
+                            }`}
+                          >
+                            Add the address we should deliver to
+                          </button>
+                        )}
+                        {errors.address && (
                           <p
-                            id="checkout-phone-error"
                             role="alert"
                             className="mt-1.5 text-[11px] font-semibold text-tomato"
                           >
-                            {errors.phone}
+                            {errors.address}
                           </p>
                         )}
                       </section>
+                    )}
 
-                      {readyCoupons.length > 0 && (
-                        <section>
-                          <div className="flex items-baseline justify-between gap-3">
-                            <h3 className="text-[12px] font-bold text-ink">
-                              Coupon
-                            </h3>
-                            <span className="text-[11px] font-medium text-ink/50">
-                              One per order
-                            </span>
-                          </div>
-                          <div className="mt-2 grid gap-2.5">
-                            {readyCoupons.map((coupon) => {
-                              const short = coupon.minOrder - orderTotal;
-                              return (
-                                <OptionCard
-                                  key={coupon.id}
-                                  radio
-                                  selected={appliedCoupon?.id === coupon.id}
-                                  disabled={short > 0}
-                                  onClick={() => setCouponChoice(coupon.id)}
-                                  title={`${formatNaira(coupon.amount)} off · ${couponLabel(coupon)}`}
-                                  detail={
-                                    short > 0
-                                      ? `Add ${formatNaira(short)} more to use this`
-                                      : coupon.minOrder > 0
-                                        ? `On orders of ${minOrderText(coupon.minOrder)}`
-                                        : "Any order"
-                                  }
-                                />
-                              );
-                            })}
-                            <OptionCard
-                              radio
-                              selected={!appliedCoupon}
-                              onClick={() => setCouponChoice("none")}
-                              title="Don't use a coupon"
-                              detail="Save it for another order"
-                            />
-                          </div>
-                        </section>
-                      )}
-
-                      <section>
-                        <h3 className="text-[12px] font-bold text-ink">
-                          Payment
-                        </h3>
-                        <div className="mt-2 rounded-xl border border-ink/15 bg-cream-light px-3.5 py-3">
-                          <p className="text-[13px] font-bold text-ink">
-                            Pay online
-                          </p>
-                          <p className="mt-0.5 text-[11px] font-medium text-ink/50">
-                            Card, transfer or USSD
-                          </p>
-                        </div>
-                        <p className="mt-2 px-1 text-[11px] leading-[1.45] text-ink/45">
-                          Payment on delivery is not available.
+                    <section>
+                      <label
+                        htmlFor="checkout-phone"
+                        className="text-[12px] font-bold text-ink"
+                      >
+                        Phone number
+                      </label>
+                      <input
+                        id="checkout-phone"
+                        value={phone}
+                        disabled={busy}
+                        onChange={(event) => {
+                          setPhone(event.target.value);
+                          clearError("phone");
+                        }}
+                        placeholder="Enter your phone number"
+                        autoComplete="tel"
+                        inputMode="tel"
+                        maxLength={20}
+                        required
+                        aria-invalid={Boolean(errors.phone)}
+                        aria-describedby={
+                          errors.phone ? "checkout-phone-error" : undefined
+                        }
+                        className={`mt-2 h-11 w-full rounded-xl border bg-cream-light px-3.5 text-[13px] text-ink outline-none transition-colors placeholder:text-ink/30 focus:ring-1 focus:ring-tomato ${
+                          errors.phone
+                            ? "border-tomato"
+                            : "border-ink/15 focus:border-tomato"
+                        }`}
+                      />
+                      {errors.phone && (
+                        <p
+                          id="checkout-phone-error"
+                          role="alert"
+                          className="mt-1.5 text-[11px] font-semibold text-tomato"
+                        >
+                          {errors.phone}
                         </p>
-                      </section>
-                    </div>
-                  ) : (
-                    <div>
-                      <div className="space-y-2.5">
-                        {cartEntries.map((item) => (
+                      )}
+                    </section>
+
+                    {errors.note && (
+                      <p role="alert" className="text-[11px] font-semibold text-tomato">
+                        {errors.note}{" "}
+                        <Link to="/bag" scroll={false} className="underline">
+                          Edit the note
+                        </Link>
+                      </p>
+                    )}
+
+                    {/* TODO (API): referral coupons used to come off the
+                        total here. The server prices every order and has no
+                        coupons yet (discountKobo is always 0), so none are
+                        offered; they're still listed under Settings →
+                        Referral. */}
+
+                    <section>
+                      <h3 className="text-[12px] font-bold text-ink">Payment</h3>
+                      <div className="mt-2 rounded-xl border border-ink/15 bg-cream-light px-3.5 py-3">
+                        <p className="text-[13px] font-bold text-ink">
+                          Pay online with Paystack
+                        </p>
+                        <p className="mt-0.5 text-[11px] font-medium text-ink/50">
+                          Card, transfer or USSD
+                        </p>
+                      </div>
+                      <p className="mt-2 px-1 text-[11px] leading-[1.45] text-ink/45">
+                        Payment on delivery is not available. Paystack's fee
+                        is added when you pay.
+                      </p>
+                    </section>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="space-y-2.5">
+                      {cartEntries.map((item) => {
+                        const unavailable = unavailableIds.has(item.id);
+                        // The server's line once it has priced the bag; the
+                        // menu's price (also from the API) until then.
+                        const line = quote.shown?.lines.find(
+                          (entry) => entry.menuItemId === item.id,
+                        );
+                        return (
                           <div
                             key={item.id}
-                            className="flex gap-3 rounded-2xl bg-cream p-2.5"
+                            className={`flex gap-3 rounded-2xl p-2.5 ${
+                              unavailable
+                                ? "bg-tomato/[0.06] ring-1 ring-tomato/40"
+                                : "bg-cream"
+                            }`}
                           >
-                            <img
-                              src={item.image}
-                              alt={item.name}
-                              className="h-[58px] w-[58px] shrink-0 rounded-xl bg-sand object-contain p-1"
-                            />
+                            {item.image ? (
+                              <img
+                                src={item.image}
+                                alt={item.name}
+                                className={`h-[58px] w-[58px] shrink-0 rounded-xl bg-sand ${
+                                  item.imageFit === "cover"
+                                    ? "object-cover"
+                                    : "object-contain p-1"
+                                } ${unavailable ? "opacity-50 grayscale" : ""}`}
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className="grid h-[58px] w-[58px] shrink-0 place-items-center rounded-xl bg-sand font-display text-[22px] font-black text-tomato/70"
+                              >
+                                {item.name.trim()[0]?.toUpperCase()}
+                              </span>
+                            )}
                             <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
                               <div className="min-w-0">
                                 <p className="text-[13px] font-bold leading-tight text-ink">
                                   {item.name}
                                 </p>
-                                <p className="mt-1 text-[11px] font-medium text-ink/50">
-                                  {formatNaira(item.price)} × {item.quantity} ={" "}
-                                  <span className="font-bold text-ink">
-                                    {formatNaira(item.price * item.quantity)}
-                                  </span>
-                                </p>
+                                {unavailable ? (
+                                  <p className="mt-1 text-[11px] font-bold text-tomato">
+                                    Not available right now. Remove it to check
+                                    out.
+                                  </p>
+                                ) : (
+                                  <p className="mt-1 text-[11px] font-medium text-ink/50">
+                                    {line
+                                      ? formatKobo(line.unitPriceKobo)
+                                      : formatNaira(item.price)}{" "}
+                                    × {item.quantity}
+                                    {line && (
+                                      <>
+                                        {" "}={" "}
+                                        <span className="font-bold text-ink">
+                                          {formatKobo(line.lineTotalKobo)}
+                                        </span>
+                                      </>
+                                    )}
+                                  </p>
+                                )}
                               </div>
-                              <QuantityControl
-                                item={item}
-                                onAdd={addItem}
-                                onRemove={removeItem}
-                                compact
-                              />
+                              {unavailable ? (
+                                <button
+                                  type="button"
+                                  onClick={() => removeAll(item.id)}
+                                  aria-label={`Remove ${item.name} from your bag`}
+                                  className="shrink-0 rounded-full border border-ink/20 px-3 py-1.5 text-[11px] font-bold text-ink/70 hover:border-ink/40"
+                                >
+                                  Remove
+                                </button>
+                              ) : (
+                                <QuantityControl
+                                  item={item}
+                                  onAdd={addItem}
+                                  onRemove={removeItem}
+                                  compact
+                                />
+                              )}
                             </div>
                           </div>
-                        ))}
-                      </div>
-
-                      <label className="mt-5 block">
-                        <span className="text-[12px] font-bold text-ink">
-                          Note for the kitchen
-                        </span>
-                        <textarea
-                          value={note}
-                          onChange={(event) => setNote(event.target.value)}
-                          placeholder="Less pepper, extra plantain..."
-                          rows={3}
-                          className="mt-2 w-full resize-none rounded-xl border border-ink/15 bg-cream-light px-3.5 py-3 text-[13px] leading-[1.5] text-ink outline-none transition-colors placeholder:text-ink/30 focus:border-tomato focus:ring-1 focus:ring-tomato"
-                        />
-                      </label>
-
-                      <Link
-                        to="/menu"
-                        scroll={false}
-                        onClick={onClose}
-                        className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-bold text-tomato hover:underline"
-                      >
-                        <span aria-hidden="true">←</span> Add more items
-                      </Link>
+                        );
+                      })}
                     </div>
-                  )}
-                </div>
 
-                {cartCount > 0 && (
-                  <div className="shrink-0 border-t border-ink/10 bg-cream-light px-5 pb-5 pt-4">
-                    <div className="space-y-1.5 text-[12.5px]">
-                      <SummaryLine
-                        label="Subtotal"
-                        value={formatNaira(subtotal)}
+                    <label className="mt-5 block">
+                      <span className="text-[12px] font-bold text-ink">
+                        Note for the kitchen
+                      </span>
+                      <textarea
+                        value={note}
+                        onChange={(event) => setKitchenNote(event.target.value)}
+                        placeholder="Less pepper, extra plantain..."
+                        rows={3}
+                        maxLength={KITCHEN_NOTE_MAX}
+                        className="mt-2 w-full resize-none rounded-xl border border-ink/15 bg-cream-light px-3.5 py-3 text-[13px] leading-[1.5] text-ink outline-none transition-colors placeholder:text-ink/30 focus:border-tomato focus:ring-1 focus:ring-tomato"
                       />
-                      {packCount > 0 && (
-                        <SummaryLine
-                          label={`Take-away packs × ${packCount}`}
-                          value={formatNaira(packs)}
-                        />
-                      )}
-                      {discount > 0 && (
-                        <SummaryLine
-                          label={`Coupon · ${couponLabel(appliedCoupon)}`}
-                          value={`−${formatNaira(discount)}`}
-                        />
-                      )}
-                      {isCheckout && (
-                        <SummaryLine
-                          label="Delivery"
-                          value={
-                            deliveryFee === 0
-                              ? "Free"
-                              : formatNaira(deliveryFee)
-                          }
-                        />
-                      )}
-                      <div className="mt-2 border-t border-dashed border-ink/15 pt-2.5">
-                        <SummaryLine
-                          label="Total"
-                          value={formatNaira(isCheckout ? total : orderTotal)}
-                          strong
-                        />
-                      </div>
-                    </div>
+                    </label>
 
-                    <button
-                      type="button"
-                      onClick={
-                        isCheckout
-                          ? () => placeOrder(appliedCoupon, total)
-                          : goToCheckout
-                      }
-                      className="mt-4 w-full rounded-xl bg-tomato px-5 py-3.5 text-[14px] font-bold text-white shadow-[0_4px_0_#a5130c,0_10px_20px_rgba(180,30,20,0.16)] transition-transform duration-200 hover:-translate-y-0.5 hover:bg-[#bf1f18] active:translate-y-0"
+                    <Link
+                      to="/menu"
+                      scroll={false}
+                      onClick={onClose}
+                      className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-bold text-tomato hover:underline"
                     >
-                      {isCheckout
-                        ? `Place order · ${formatNaira(total)}`
-                        : `Checkout · ${formatNaira(orderTotal)} →`}
-                    </button>
+                      <span aria-hidden="true">←</span> Add more items
+                    </Link>
                   </div>
                 )}
-              </>
+              </div>
+
+              {cartCount > 0 && !menuPending && (
+                <div className="shrink-0 border-t border-ink/10 bg-cream-light px-5 pb-5 pt-4">
+                  <QuoteSummary quote={quote} isCheckout={isCheckout} />
+
+                  {problem && (
+                    <div role="alert" className={errorBoxClass}>
+                      {problem.message}
+                      {problem.retry && (
+                        <button
+                          type="button"
+                          onClick={quote.retry}
+                          className="ml-1.5 underline"
+                        >
+                          Try again
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {isCheckout && formError && (
+                    <div role="alert" className={errorBoxClass}>
+                      {formError}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={isCheckout ? placeOrderAndPay : goToCheckout}
+                    disabled={!canContinue}
+                    aria-busy={busy}
+                    className="mt-4 w-full rounded-xl bg-tomato px-5 py-3.5 text-[14px] font-bold text-white shadow-[0_4px_0_#a5130c,0_10px_20px_rgba(180,30,20,0.16)] transition-transform duration-200 hover:-translate-y-0.5 hover:bg-[#bf1f18] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0"
+                  >
+                    {isCheckout
+                      ? submitLabel
+                      : quote.data
+                        ? `Checkout · ${formatKobo(
+                            quote.data.subtotalKobo + quote.data.packFeeKobo,
+                          )} →`
+                        : "Checkout →"}
+                  </button>
+                </div>
+              )}
             </motion.aside>
           </motion.div>
         )}
       </AnimatePresence>
 
-      <SchedulePicker
-        key={scheduleOpen ? scheduledAt?.label || "new" : "closed"}
-        open={scheduleOpen}
-        value={scheduledAt}
-        onClose={() => setScheduleOpen(false)}
-        onConfirm={(value) => {
-          setScheduledAt(value);
-          setWhen("schedule");
-          setScheduleOpen(false);
+      {SCHEDULING_ENABLED && (
+        <SchedulePicker
+          key={scheduleOpen ? scheduledAt?.label || "new" : "closed"}
+          open={scheduleOpen}
+          value={scheduledAt}
+          onClose={() => setScheduleOpen(false)}
+          onConfirm={(value) => {
+            setScheduledAt(value);
+            setWhen("schedule");
+            setScheduleOpen(false);
+          }}
+        />
+      )}
+
+      <AddressModal
+        open={addressFormOpen}
+        mode="add"
+        initialData={null}
+        onClose={() => setAddressFormOpen(false)}
+        onSave={(data) => {
+          const saved = addAddress(data);
+          setAddressId(saved.id);
+          clearError("address");
+          setAddressFormOpen(false);
         }}
       />
     </>

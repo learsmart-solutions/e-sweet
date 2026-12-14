@@ -1,5 +1,5 @@
-// Shared pieces for the stand-in requests (fetchReferral, fetchOrders) used
-// until the API exists. They take a moment and fail when the device is
+// Shared pieces for the stand-in requests (fetchReferral, saved addresses,
+// notifications) used where the API has no endpoint yet. They take a moment and fail when the device is
 // offline, like the real requests will, so loading and no-internet screens
 // behave the same once the API is wired in.
 
