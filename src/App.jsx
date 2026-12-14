@@ -9,6 +9,7 @@ import MenuPage from "./pages/MenuPage";
 import AuthPage from "./pages/AuthPage";
 import Settings from "./pages/Settings";
 import WhatsAppFab from "./components/WhatsAppFab";
+import Snowfall from "./components/snow/Snowfall";
 
 const knownRoutes = new Set([
   "/",
@@ -99,6 +100,7 @@ const App = () => {
       {route === "/login" && <AuthPage mode="login" />}
       {settingsRoute && <Settings route={route} />}
       {homeRoute && <HomePage />}
+      <Snowfall />
       {!homeRoute && orderReturnCode === null && (
         <WhatsAppFab
           hidden={
