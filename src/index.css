@@ -2,6 +2,7 @@
 
 @import "tailwindcss";
 @import "./components/landing/animations/landing-animations.css";
+@import "./components/snow/snow.css";
 
 @theme {
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
