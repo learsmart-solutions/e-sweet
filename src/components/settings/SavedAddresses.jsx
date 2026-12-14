@@ -392,6 +392,8 @@ const AddressModalForm = ({
       return;
     }
 
+    // The inputs' maxLength values match what POST /orders accepts for an
+    // address (street 200, area 100, directions 300 characters).
     const finalLabel =
       labelType === "Other" ? customLabel.trim() || "Other" : labelType;
 
@@ -514,6 +516,7 @@ const AddressModalForm = ({
                   type="text"
                   placeholder="e.g. 12 Adeola Street"
                   value={street}
+                  maxLength={200}
                   onChange={(e) => {
                     setStreet(e.target.value);
                     setErrors((prev) => ({ ...prev, street: "" }));
@@ -549,6 +552,7 @@ const AddressModalForm = ({
                   type="text"
                   placeholder="e.g. Sango Ota, Ogun State"
                   value={area}
+                  maxLength={100}
                   onChange={(e) => {
                     setArea(e.target.value);
                     setErrors((prev) => ({ ...prev, area: "" }));
@@ -577,6 +581,7 @@ const AddressModalForm = ({
                   rows={3}
                   placeholder="e.g. Blue gate opposite the pharmacy. Call when near."
                   value={landmark}
+                  maxLength={300}
                   onChange={(e) => setLandmark(e.target.value)}
                   className="mt-2 w-full resize-none rounded-[16px] border-[1.5px] border-ink bg-cream-light px-4 py-3.5 text-[15px] text-ink placeholder:text-muted/60 focus:border-tomato focus:outline-none focus:ring-1 focus:ring-tomato"
                 />
