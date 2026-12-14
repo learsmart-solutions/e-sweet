@@ -21,42 +21,46 @@ import chilledZoboImg from "../assets/menu/chilled-zobo.png";
 import chapmanImg from "../assets/menu/chapman.png";
 import juicesImg from "../assets/menu/juices.png";
 
-// Landing-page favourites. Kept separate from the full menu because the
-// landing rail intentionally shows a short, curated selection.
+// Landing-page favourites: a short, curated selection, with the landing's
+// own cut-out pictures. `slug` matches the live menu (GET /api/menu): the
+// rail shows that item's name, description and price, so it always agrees
+// with the menu and the bag. The text here is only shown until the menu
+// loads (or if it can't), and then without a price. Puff-puff isn't on the
+// live menu, so it only appears in that fallback.
 export const dishes = [
   {
     id: "jollof",
+    slug: "jollof-rice",
     name: "Smoky jollof & chicken",
     description: "Firewood party jollof with peppered chicken and dodo.",
-    price: "3,500",
     image: jollofImg,
   },
   {
     id: "fried-rice",
+    slug: "fried-rice",
     name: "Fried rice & turkey",
     description: "Veggie-loaded fried rice with a peppered turkey wing.",
-    price: "4,200",
     image: friedImg,
   },
   {
     id: "pounded-yam",
+    slug: "egusi-soup",
     name: "Pounded yam & egusi",
     description: "Smooth pounded yam, egusi, assorted meat and stockfish.",
-    price: "4,500",
     image: yamImg,
   },
   {
     id: "suya",
+    slug: "suya-beef",
     name: "Beef suya",
     description: "Yaji-rubbed beef skewers with onions and tomatoes.",
-    price: "2,500",
     image: suyaImg,
   },
   {
     id: "puff-puff",
+    slug: null,
     name: "Puff-puff",
     description: "Soft, golden dough balls fried to order. Six pieces.",
-    price: "1,000",
     image: puffImg,
   },
 ];
