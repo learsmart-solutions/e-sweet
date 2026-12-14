@@ -226,6 +226,8 @@ const useOrderHistory = ({
         getAvailableItems(order).map((item) => ({
           id: item.menuItemId,
           qty: item.qty,
+          // Plates come back with the same protein, sides and note.
+          plate: item.plate,
         })),
       );
       setReorderOrder(order);

@@ -1,7 +1,10 @@
 import React from "react";
 import { formatNaira } from "../../context/StoreContext";
 
-const MenuCard = ({ item, quantity, onAdd, onRemove }) => {
+// `onAddSide` is set for dishes with plate options (a protein or sides to
+// pick, see lib/plates); it opens them. `plateCount` is how many of those
+// plates are already in the bag.
+const MenuCard = ({ item, quantity, onAdd, onRemove, onAddSide, plateCount = 0 }) => {
   const badgeTone =
     item.badgeTone === "ink" ? "bg-ink text-cream" : "bg-tomato text-white";
 
@@ -34,6 +37,26 @@ const MenuCard = ({ item, quantity, onAdd, onRemove }) => {
         <p className="mt-1.5 min-h-[38px] text-[12px] leading-[1.45] text-ink/55">
           {item.description}
         </p>
+
+        {onAddSide && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <button
+              type="button"
+              onClick={() => onAddSide(item.id)}
+              aria-haspopup="dialog"
+              aria-label={`Add side to ${item.name}`}
+              className="inline-flex min-h-8 items-center gap-1 rounded-full text-[12px] font-bold text-tomato underline decoration-tomato/40 underline-offset-[3px] transition-colors hover:decoration-tomato focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato"
+            >
+              <span aria-hidden="true">+</span>
+              Add side
+            </button>
+            {plateCount > 0 && (
+              <span className="text-[11px] font-semibold text-ink/50">
+                · {plateCount} plate{plateCount === 1 ? "" : "s"} in your bag
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="mt-auto flex items-center justify-between gap-3 pt-3">
           <p className="font-display text-[18px] font-black tracking-[-0.02em] text-ink">

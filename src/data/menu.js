@@ -61,6 +61,22 @@ export const dishes = [
   },
 ];
 
+// Plate options, the same as the staff admin's menu (its src/data/menu.js):
+// a dish with `proteins` or `extras` gets an "Add side" link that opens the
+// plate options (see lib/plates). Prices are what each choice adds, in
+// naira. Chicken comes with the dish, so it adds nothing.
+const PROTEINS = [
+  { id: "chicken", name: "Chicken", price: 0 },
+  { id: "turkey", name: "Turkey", price: 500 },
+  { id: "goat", name: "Goat meat", price: 700 },
+];
+
+const RICE_EXTRAS = [
+  { id: "dodo", name: "Dodo", price: 500 },
+  { id: "moi-moi", name: "Moi-moi", price: 1000 },
+  { id: "egg", name: "Boiled egg", price: 300 },
+];
+
 export const menuItems = [
   {
     id: "smoky-jollof",
@@ -71,6 +87,8 @@ export const menuItems = [
     badge: "Bestseller",
     badgeTone: "red",
     image: smokyJollofImg,
+    proteins: PROTEINS,
+    extras: RICE_EXTRAS,
   },
   {
     id: "asun-rice",
@@ -79,6 +97,8 @@ export const menuItems = [
     price: 4200,
     category: "Rice & Pasta",
     image: asunRiceImg,
+    proteins: PROTEINS,
+    extras: RICE_EXTRAS,
   },
   {
     id: "pasta-stir-fry",
@@ -89,6 +109,7 @@ export const menuItems = [
     badge: "Spicy",
     badgeTone: "red",
     image: pastaStirFryImg,
+    proteins: PROTEINS,
   },
   {
     id: "lss-chicken",
@@ -107,6 +128,7 @@ export const menuItems = [
     badge: "Chef's pick",
     badgeTone: "ink",
     image: poundedYamImg,
+    proteins: PROTEINS,
   },
   {
     id: "efo-riro",

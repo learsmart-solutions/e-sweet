@@ -1,7 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence } from "framer-motion";
 import MenuNav from "../components/menu/MenuNav";
 import MenuCard from "../components/menu/MenuCard";
 import BagDrawer from "../components/menu/BagDrawer";
+import PlateDialog from "../components/menu/PlateDialog";
+import { emptyPlate, hasChoices } from "../lib/plates";
 import AuthModal from "../components/auth/AuthModal";
 import BrandLogo from "../components/BrandLogo";
 import { Link, navigate } from "../lib/router";
@@ -57,8 +60,45 @@ const MenuPage = ({
   bagStep = "order",
   authMode = null,
 }) => {
-  const { cart, addItem, removeItem } = useStore();
+  const { cart, addItem, removeItem, plates, savePlates, removeDishPlates } =
+    useStore();
+  // The open plate options: { dishId, startAt, existing, initialPlates }.
+  // From a menu card it opens on a new plate after the dish's plates
+  // already in the bag; from the bag, on the plate being edited.
+  const [plateEdit, setPlateEdit] = useState(null);
   const [search, setSearch] = useState("");
+
+  const dishPlates = (dishId) =>
+    plates.filter((plate) => plate.dishId === dishId);
+
+  const openAddSide = (dishId) => {
+    const existing = dishPlates(dishId);
+    setPlateEdit({
+      dishId,
+      startAt: existing.length,
+      existing: false,
+      initialPlates: [...existing, emptyPlate()],
+    });
+  };
+
+  const editPlate = (key) => {
+    const plate = plates.find((entry) => entry.key === key);
+    if (!plate) return;
+    const existing = dishPlates(plate.dishId);
+    setPlateEdit({
+      dishId: plate.dishId,
+      startAt: existing.indexOf(plate),
+      existing: true,
+      initialPlates: existing,
+    });
+  };
+
+  // Stable, so the dialog's focus trap doesn't restart on every render.
+  const closePlateDialog = useCallback(() => setPlateEdit(null), []);
+
+  const editingDish = plateEdit
+    ? menuItems.find((item) => item.id === plateEdit.dishId)
+    : null;
   const [category, setCategory] = useState("All");
   const overlayOpen = bagOpen || Boolean(authMode);
 
@@ -201,6 +241,8 @@ const MenuPage = ({
                     quantity={cart[item.id] || 0}
                     onAdd={addItem}
                     onRemove={removeItem}
+                    onAddSide={hasChoices(item) ? openAddSide : undefined}
+                    plateCount={dishPlates(item.id).length}
                   />
                 ))}
               </div>
@@ -227,7 +269,33 @@ const MenuPage = ({
         <MenuFooter />
       </div>
 
-      <BagDrawer open={bagOpen} step={bagStep} onClose={closeBag} />
+      <BagDrawer
+        open={bagOpen}
+        step={bagStep}
+        onClose={closeBag}
+        onEditPlate={editPlate}
+        plateDialogOpen={Boolean(editingDish)}
+      />
+      <AnimatePresence>
+        {editingDish && (
+          <PlateDialog
+            key={`${editingDish.id}-${plateEdit.startAt}-${plateEdit.existing}`}
+            dish={editingDish}
+            initialPlates={plateEdit.initialPlates}
+            startAt={plateEdit.startAt}
+            editingExisting={plateEdit.existing}
+            onSave={(next) => {
+              savePlates(editingDish.id, next);
+              setPlateEdit(null);
+            }}
+            onRemoveDish={() => {
+              removeDishPlates(editingDish.id);
+              setPlateEdit(null);
+            }}
+            onClose={closePlateDialog}
+          />
+        )}
+      </AnimatePresence>
       {authMode && (
         <AuthModal
           onClose={() => navigate("/menu", { scroll: false })}

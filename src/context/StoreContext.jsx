@@ -16,6 +16,12 @@ import {
 import { clearFoodPreferences } from "../lib/foodPreferences";
 import { TAKEAWAY_PACK_FEE } from "../lib/pricing";
 import {
+  cleanPlates,
+  newPlateKey,
+  platePrice,
+  plateSummary,
+} from "../lib/plates";
+import {
   clearReferralAccount,
   grantWelcomeCoupon,
   markCouponUsed,
@@ -42,6 +48,12 @@ const LEGACY_ACCOUNT_KEY = "esweet-account";
 // this device: { [id]: dataUrl }.
 const PHOTOS_KEY = "esweet-photos";
 const CART_KEY = "esweet-cart";
+// Plates picked in the plate options (a dish with its protein and sides),
+// one bag line each: [{ key, dishId, proteinIds, sideIds, note }]. Kept
+// apart from CART_KEY, which counts dishes without choices.
+const PLATES_KEY = "esweet-cart-plates";
+
+const dishById = Object.fromEntries(menuItems.map((item) => [item.id, item]));
 const ADDRESSES_KEY = "esweet-addresses";
 const NOTIFICATIONS_KEY = "esweet-notifications";
 
@@ -94,6 +106,9 @@ export const StoreProvider = ({ children }) => {
   // from "not checked yet".
   const [sessionChecked, setSessionChecked] = useState(false);
   const [cart, setCart] = useState(() => readJson(CART_KEY, {}));
+  const [plates, setPlates] = useState(() =>
+    cleanPlates(readJson(PLATES_KEY, []), dishById),
+  );
   const [addresses, setAddresses] = useState(() =>
     readJson(ADDRESSES_KEY, []),
   );
@@ -149,6 +164,10 @@ export const StoreProvider = ({ children }) => {
   useEffect(() => {
     writeJson(CART_KEY, cart);
   }, [cart]);
+
+  useEffect(() => {
+    writeJson(PLATES_KEY, plates);
+  }, [plates]);
 
   useEffect(() => {
     writeJson(ADDRESSES_KEY, addresses);
@@ -296,11 +315,29 @@ export const StoreProvider = ({ children }) => {
   // Quantities are set, not added, so tapping Reorder again (or reordering
   // while those items are still in the bag) never doubles them. Items
   // already in the bag at a higher quantity are left as they are.
+  // Plates (items saved with their protein and sides) come back as plates
+  // with the same picks. A dish's plates are only replaced when the bag
+  // has fewer of them than the order, for the same no-doubling reason.
   const reorderItems = (items) => {
     const wanted = {};
-    items.forEach(({ id, qty }) => {
+    const wantedPlates = {};
+    items.forEach(({ id, qty, plate }) => {
       if (!id) return;
+      if (plate) {
+        wantedPlates[id] = [...(wantedPlates[id] ?? []), { ...plate, dishId: id }];
+        return;
+      }
       wanted[id] = (wanted[id] || 0) + Math.max(1, Number(qty) || 1);
+    });
+    setPlates((current) => {
+      let next = current;
+      Object.entries(wantedPlates).forEach(([dishId, list]) => {
+        const fresh = cleanPlates(list, dishById);
+        const have = next.filter((plate) => plate.dishId === dishId).length;
+        if (!fresh.length || have >= fresh.length) return;
+        next = [...next.filter((plate) => plate.dishId !== dishId), ...fresh];
+      });
+      return next;
     });
     setCart((current) => {
       const next = { ...current };
@@ -321,7 +358,35 @@ export const StoreProvider = ({ children }) => {
     });
   };
 
-  const clearCart = () => setCart({});
+  // The plate options hand back every plate of the dish; they replace the
+  // old ones where the first of them sat in the bag (as on the admin's
+  // Pickup counter ticket).
+  const savePlates = (dishId, nextPlates) => {
+    setPlates((current) => {
+      const index = current.findIndex((plate) => plate.dishId === dishId);
+      const rest = current.filter((plate) => plate.dishId !== dishId);
+      const fresh = nextPlates.map((plate) => ({
+        key: plate.key ?? newPlateKey(),
+        dishId,
+        proteinIds: [...plate.proteinIds],
+        sideIds: [...plate.sideIds],
+        note: plate.note ?? "",
+      }));
+      const at = index === -1 ? rest.length : index;
+      return [...rest.slice(0, at), ...fresh, ...rest.slice(at)];
+    });
+  };
+
+  const removePlate = (key) =>
+    setPlates((current) => current.filter((plate) => plate.key !== key));
+
+  const removeDishPlates = (dishId) =>
+    setPlates((current) => current.filter((plate) => plate.dishId !== dishId));
+
+  const clearCart = () => {
+    setCart({});
+    setPlates([]);
+  };
 
   // After any sign-in answer from the API (email code, password, Google).
   const signIn = (customer) => {
@@ -436,9 +501,28 @@ export const StoreProvider = ({ children }) => {
     [cart],
   );
 
+  // The plates in the bag with their dish, price and "Chicken · Dodo" line.
+  const plateEntries = useMemo(
+    () =>
+      plates
+        .filter((plate) => dishById[plate.dishId])
+        .map((plate) => {
+          const dish = dishById[plate.dishId];
+          return {
+            ...plate,
+            dish,
+            price: platePrice(dish, plate),
+            summary: plateSummary(dish, plate),
+          };
+        }),
+    [plates],
+  );
+
   const cartCount = useMemo(
-    () => Object.values(cart).reduce((total, quantity) => total + quantity, 0),
-    [cart],
+    () =>
+      Object.values(cart).reduce((total, quantity) => total + quantity, 0) +
+      plateEntries.length,
+    [cart, plateEntries],
   );
 
   const subtotal = useMemo(
@@ -446,20 +530,21 @@ export const StoreProvider = ({ children }) => {
       cartEntries.reduce(
         (total, item) => total + item.price * item.quantity,
         0,
-      ),
-    [cartEntries],
+      ) + plateEntries.reduce((total, plate) => total + plate.price, 0),
+    [cartEntries, plateEntries],
   );
 
-  // One take-away pack is charged per food item. Drinks do not need a
-  // take-away pack, so they are excluded from the pack count.
+  // One take-away pack is charged per food item (each plate is one).
+  // Drinks do not need a take-away pack, so they are excluded.
   const packCount = useMemo(
     () =>
       cartEntries.reduce(
         (total, item) =>
           item.category === "Drinks" ? total : total + item.quantity,
         0,
-      ),
-    [cartEntries],
+      ) +
+      plateEntries.filter((plate) => plate.dish.category !== "Drinks").length,
+    [cartEntries, plateEntries],
   );
   const packs = packCount * TAKEAWAY_PACK_FEE;
   const bagTotal = subtotal + packs;
@@ -468,6 +553,11 @@ export const StoreProvider = ({ children }) => {
     user,
     cart,
     cartEntries,
+    plates,
+    plateEntries,
+    savePlates,
+    removePlate,
+    removeDishPlates,
     cartCount,
     packCount,
     subtotal,

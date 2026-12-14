@@ -8,6 +8,7 @@ import { createOrderCode } from "../../lib/orderCode";
 import { DELIVERY_FEE } from "../../lib/delivery";
 import { TAKEAWAY_PACK_FEE } from "../../lib/pricing";
 import SchedulePicker from "./SchedulePicker";
+import { plateCustomisation } from "../../lib/plates";
 import {
   couponLabel,
   isCouponReady,
@@ -133,10 +134,21 @@ const SummaryLine = ({ label, value, strong = false }) => (
   </div>
 );
 
-const BagDrawer = ({ open, step = "order", onClose }) => {
+// `onEditPlate(key)` opens the plate options for a plate in the bag (the
+// menu page owns that dialog); while it's open (`plateDialogOpen`), Escape
+// belongs to it, not to the bag.
+const BagDrawer = ({
+  open,
+  step = "order",
+  onClose,
+  onEditPlate,
+  plateDialogOpen = false,
+}) => {
   const {
     user,
     cartEntries,
+    plateEntries,
+    removePlate,
     cartCount,
     packCount,
     subtotal,
@@ -213,13 +225,13 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
   useEffect(() => {
     if (!open) return undefined;
     const onKeyDown = (event) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || plateDialogOpen) return;
       if (scheduleOpen) setScheduleOpen(false);
       else onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose, scheduleOpen]);
+  }, [open, onClose, scheduleOpen, plateDialogOpen]);
 
   useEffect(() => {
     if (!open) {
@@ -317,12 +329,29 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
       scheduledAt: slotDate ? slotDate.toISOString() : null,
       scheduledFor: slotDate && scheduledAt ? scheduledAt.sentence : "",
       type: fulfilment === "delivery" ? "Delivery" : "Pickup",
-      items: cartEntries.map((item) => ({
-        menuItemId: item.id,
-        name: item.name,
-        qty: item.quantity,
-        unitPrice: Number(item.price || 0),
-      })),
+      // A plate is its own item: its price includes the protein and sides,
+      // `customisation` is the line Order history shows under the name, and
+      // `plate` keeps the picks so Reorder can put the same plate back.
+      items: [
+        ...cartEntries.map((item) => ({
+          menuItemId: item.id,
+          name: item.name,
+          qty: item.quantity,
+          unitPrice: Number(item.price || 0),
+        })),
+        ...plateEntries.map((plate) => ({
+          menuItemId: plate.dishId,
+          name: plate.dish.name,
+          qty: 1,
+          unitPrice: plate.price,
+          customisation: plateCustomisation(plate.dish, plate),
+          plate: {
+            proteinIds: plate.proteinIds,
+            sideIds: plate.sideIds,
+            note: plate.note.trim(),
+          },
+        })),
+      ],
       packCount,
       // The fee at the time of the order, so old receipts stay right if
       // the pack price changes.
@@ -791,6 +820,68 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
                             </div>
                           </div>
                         ))}
+                        {plateEntries.map((plate) => {
+                          const sameDish = plateEntries.filter(
+                            (entry) => entry.dishId === plate.dishId,
+                          );
+                          const plateLabel = `Plate ${sameDish.indexOf(plate) + 1}`;
+                          return (
+                            <div
+                              key={plate.key}
+                              className="flex gap-3 rounded-2xl bg-cream p-2.5"
+                            >
+                              <img
+                                src={plate.dish.image}
+                                alt={plate.dish.name}
+                                className="h-[58px] w-[58px] shrink-0 rounded-xl bg-sand object-contain p-1"
+                              />
+                              <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className="text-[13px] font-bold leading-tight text-ink">
+                                    {plate.dish.name}
+                                    {sameDish.length > 1 && (
+                                      <span className="font-semibold text-ink/50">
+                                        {" "}· {plateLabel}
+                                      </span>
+                                    )}
+                                  </p>
+                                  <p className="mt-1 text-[11px] font-medium leading-[1.4] text-ink/60">
+                                    {plate.summary}
+                                  </p>
+                                  {plate.note.trim() && (
+                                    <p className="mt-0.5 text-[11px] italic leading-[1.4] text-ink/50">
+                                      “{plate.note.trim()}”
+                                    </p>
+                                  )}
+                                  <p className="mt-1 text-[12px] font-bold text-ink">
+                                    {formatNaira(plate.price)}
+                                  </p>
+                                </div>
+                                <div className="flex shrink-0 flex-col items-end gap-1">
+                                  {onEditPlate && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onEditPlate(plate.key)}
+                                      aria-haspopup="dialog"
+                                      aria-label={`Edit sides for ${plate.dish.name}, ${plateLabel}`}
+                                      className="inline-flex h-8 items-center rounded-full border border-ink/20 bg-cream-light px-3 text-[12px] font-bold text-ink transition-colors hover:border-ink/40"
+                                    >
+                                      Edit
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => removePlate(plate.key)}
+                                    aria-label={`Remove ${plate.dish.name}, ${plateLabel}`}
+                                    className="inline-flex h-8 items-center rounded-full px-2 text-[12px] font-bold text-tomato transition-colors hover:bg-tomato/10"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
 
                       <label className="mt-5 block">

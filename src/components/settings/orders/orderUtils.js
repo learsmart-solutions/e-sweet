@@ -106,8 +106,21 @@ export const getOrderTotal = (order) =>
         getOrderDiscount(order),
   );
 
+// Two plates of the same dish (each with its own sides) are two items;
+// titles and summaries count them together: "Smoky jollof ×2".
+const groupedItems = (order) => {
+  const groups = new Map();
+  (order.items ?? []).forEach((item) => {
+    const id = item.menuItemId || item.name;
+    const group = groups.get(id);
+    if (group) group.qty += Number(item.qty || 0);
+    else groups.set(id, { ...item, qty: Number(item.qty || 0) });
+  });
+  return [...groups.values()];
+};
+
 export const getOrderShortTitle = (order) => {
-  const items = order.items ?? [];
+  const items = groupedItems(order);
   if (items.length === 0) return "Order";
 
   const names = items.map(
@@ -122,7 +135,7 @@ export const getOrderShortTitle = (order) => {
 };
 
 export const getActiveSummary = (order) =>
-  (order.items ?? [])
+  groupedItems(order)
     .map((item) => {
       const name = item.shortName || shortNames[item.menuItemId] || item.name;
       return Number(item.qty) > 1 ? `${name} ×${item.qty}` : name;
@@ -253,12 +266,13 @@ export const getUnavailableItems = (order) =>
     .filter(({ reason }) => reason !== "available");
 
 export const buildReceiptText = (order) => {
-  const itemLines = (order.items ?? []).map(
-    (item) =>
-      `${item.qty} × ${item.name} — ${formatNaira(
-        Number(item.unitPrice || 0) * Number(item.qty || 0),
-      )}`,
-  );
+  // A plate's protein, sides and note go on the line under it.
+  const itemLines = (order.items ?? []).flatMap((item) => [
+    `${item.qty} × ${item.name} — ${formatNaira(
+      Number(item.unitPrice || 0) * Number(item.qty || 0),
+    )}`,
+    ...(item.customisation ? [`   ${item.customisation}`] : []),
+  ]);
 
   return [
     `e'sweet — Order #${order.id}`,
