@@ -4,7 +4,6 @@ import MenuCard, { MenuCardSkeleton } from "../components/menu/MenuCard";
 import BagDrawer from "../components/menu/BagDrawer";
 import AuthModal from "../components/auth/AuthModal";
 import BrandLogo from "../components/BrandLogo";
-import Snowfall from "../components/snow/Snowfall";
 import { Link, navigate } from "../lib/router";
 import { useStore } from "../context/StoreContext";
 import { describeStore, useMenu } from "../lib/menu";
@@ -144,11 +143,8 @@ const MenuPage = ({
             </label>
           </div>
 
-          <section className="relative grid items-center gap-8 py-7 lg:grid-cols-[1.08fr_0.92fr] lg:gap-12 lg:py-10">
-            {/* Snow stays in this band, behind the words and photo, so it
-                never drifts over the dishes people are choosing from. */}
-            <Snowfall count={14} mobileCount={10} minFall={7} maxFall={13} />
-            <div className="relative">
+          <section className="grid items-center gap-8 py-7 lg:grid-cols-[1.08fr_0.92fr] lg:gap-12 lg:py-10">
+            <div>
               {storeState && (
                 <div className="inline-flex items-center gap-2 rounded-full bg-cream-light px-3 py-1.5 text-[11px] font-semibold text-ink/55 ring-1 ring-ink/[0.06]">
                   <span

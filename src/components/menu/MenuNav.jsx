@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import BrandLogo from "../BrandLogo";
-import SnowToggle from "../snow/SnowToggle";
 import { Link, navigate } from "../../lib/router";
 import { formatNaira, useStore } from "../../context/StoreContext";
 
@@ -140,8 +139,6 @@ const MenuNav = ({ search, onSearchChange }) => {
         </div>
 
         <div className="ml-auto flex shrink-0 items-center gap-2.5 sm:gap-3">
-          <SnowToggle />
-
           <div className="relative" ref={profileRef}>
             <button
               ref={triggerRef}

@@ -2,7 +2,6 @@ import React, { memo, useCallback, useEffect, useState } from "react";
 import { animate, useMotionValue } from "framer-motion";
 import BrandHero from "./BrandHero";
 import IntroOverlay from "./intro/IntroOverlay";
-import Snowfall from "./snow/Snowfall";
 import { INTRO_SEEN_KEY } from "./intro/introPolicy";
 
 // Target for the nav's Home link (`#home`).
@@ -72,8 +71,6 @@ const Hero = ({ playIntro = false, onNavChange }) => {
       className="relative min-h-svh overflow-hidden bg-cream-hero"
     >
       <HomeAnchor />
-      {/* Starts once the intro has gone; BrandHero (z-20) sits above it. */}
-      {introDone && <Snowfall />}
       <BrandHero reveal={reveal} orbitOpacity={orbitOpacity} />
       {introDone ? null : (
         <IntroOverlay onReveal={handleReveal} onDone={handleDone} />

@@ -1,19 +1,21 @@
 /* Christmas snow (components/snow/Snowfall.jsx). Everything moves with
    transform only, so the browser can run it off the main thread. */
 
+/* Fixed to the screen on every page. z-index 35 is above page content but
+   under the menu nav (40), the intro (60), the WhatsApp button (70), the
+   landing nav (80), the bag drawer (90) and every dialog (100+), so snow
+   never falls across a popup or a form someone is filling in. */
 .snow-layer {
-  position: absolute;
+  position: fixed;
   inset: 0;
+  z-index: 35;
   overflow: hidden;
   pointer-events: none;
-  /* Fades out before the bottom of the section. */
-  -webkit-mask-image: linear-gradient(#000 60%, transparent 96%);
-  mask-image: linear-gradient(#000 60%, transparent 96%);
 }
 
 /* Each flake rides at the bottom edge of a column as tall as the layer. The
-   column slides from just above the layer to just below it, so the fall is
-   the section's height whatever that is. */
+   column slides from just above the screen to just below it, so the fall is
+   the screen's height whatever that is. */
 .snow-column {
   position: absolute;
   top: 0;

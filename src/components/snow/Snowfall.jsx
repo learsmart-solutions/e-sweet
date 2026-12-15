@@ -1,11 +1,10 @@
-import React, { useMemo, useRef } from "react";
+import React, { useMemo } from "react";
 import useMediaQuery from "../../hooks/useMediaQuery";
-import usePauseOffscreen from "../../hooks/usePauseOffscreen";
-import { useSnow } from "../../lib/snow";
+import { useSnowFalling } from "../../lib/snow";
 
-// A few small drops, crystals and gold glints drifting down behind the
-// content of the section it sits in (the parent needs `position: relative`,
-// and its content a z-index above this layer). It never takes clicks, is
+// A few small drops, crystals and gold glints drifting down the screen on
+// every page (App renders it once). The layer is fixed to the viewport, sits
+// under the navs, drawers and dialogs (snow.css), never takes clicks, is
 // hidden from screen readers, and only shows in season (lib/snow.js).
 
 // Same seed, same snow on every visit, so nothing jumps between renders.
@@ -44,7 +43,7 @@ const makeFlakes = (count, seed, minFall, maxFall) => {
         : 0.5 + random() * 0.35
       ).toFixed(2),
       fall: `${fall.toFixed(1)}s`,
-      // A negative delay starts each flake part-way down, so the section
+      // A negative delay starts each flake part-way down, so the page
       // doesn't open with every flake lined up at the top.
       delay: `${(-random() * fall).toFixed(1)}s`,
       swayTime: `${(4 + random() * 3).toFixed(1)}s`,
@@ -80,14 +79,26 @@ const Glint = () => (
   </svg>
 );
 
-// Mounted only while snow is falling, so the off-screen pause attaches to the
-// layer each time the snow is turned back on.
-const SnowLayer = ({ flakes, className }) => {
-  const layerRef = useRef(null);
-  usePauseOffscreen(layerRef);
+const Snowfall = ({
+  count = 24,
+  mobileCount = 14,
+  seed = 1225,
+  minFall = 10,
+  maxFall = 18,
+}) => {
+  const falling = useSnowFalling();
+  const isDesktop = useMediaQuery("(min-width: 768px)");
+
+  const flakes = useMemo(
+    () =>
+      makeFlakes(isDesktop ? count : mobileCount, seed, minFall, maxFall),
+    [isDesktop, count, mobileCount, seed, minFall, maxFall],
+  );
+
+  if (!falling) return null;
 
   return (
-    <div ref={layerRef} aria-hidden="true" className={`snow-layer ${className}`}>
+    <div aria-hidden="true" className="snow-layer">
       {flakes.map((flake) => (
         <span
           key={flake.id}
@@ -115,26 +126,6 @@ const SnowLayer = ({ flakes, className }) => {
       ))}
     </div>
   );
-};
-
-const Snowfall = ({
-  count = 28,
-  mobileCount = 16,
-  seed = 1225,
-  minFall = 9,
-  maxFall = 18,
-  className = "",
-}) => {
-  const { falling } = useSnow();
-  const isDesktop = useMediaQuery("(min-width: 768px)");
-
-  const flakes = useMemo(
-    () =>
-      makeFlakes(isDesktop ? count : mobileCount, seed, minFall, maxFall),
-    [isDesktop, count, mobileCount, seed, minFall, maxFall],
-  );
-
-  return falling ? <SnowLayer flakes={flakes} className={className} /> : null;
 };
 
 export default Snowfall;
