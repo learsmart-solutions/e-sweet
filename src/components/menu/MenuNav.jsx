@@ -221,7 +221,11 @@ const MenuNav = ({ search, onSearchChange }) => {
             className="relative inline-flex h-10 items-center gap-2 rounded-full bg-ink px-3.5 text-[12px] font-bold text-cream transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 sm:px-4"
           >
             <BagIcon />
-            <span>{cartCount ? formatNaira(bagTotal) : "Bag"}</span>
+            {/* The server's price for the bag (food and packs); "Bag" until
+                it has answered. */}
+            <span>
+              {cartCount && bagTotal !== null ? formatNaira(bagTotal) : "Bag"}
+            </span>
             {cartCount > 0 && (
               <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-tomato px-1 text-[10px] font-black text-white ring-2 ring-cream-light">
                 {cartCount}

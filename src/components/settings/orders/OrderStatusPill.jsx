@@ -3,6 +3,8 @@ import { getOrderStatusLabel, getOrderStatusTone } from "./orderUtils";
 
 const toneClasses = {
   active: "bg-tomato text-white",
+  // Placed, waiting for the customer to pay on Paystack.
+  pending: "bg-[#FFE7B8] text-ink",
   delivered: "bg-[#F1E4D7] text-ink",
   cancelled: "bg-ink text-cream-light",
 };

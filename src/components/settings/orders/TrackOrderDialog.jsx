@@ -4,7 +4,6 @@ import TrackOrderButton from "./TrackOrderButton";
 import useDialogA11y from "../../../hooks/useDialogA11y";
 import { ChatIcon, CheckIcon, CloseIcon } from "./orderIcons";
 import { buttonVariants } from "../settingsStyles";
-import { getReadyAt } from "../../../lib/orders";
 import { whatsappLink } from "../../../lib/whatsapp";
 import {
   canCollectOrder,
@@ -14,31 +13,31 @@ import {
   isPickupOrder,
 } from "./orderUtils";
 
-const formatTime = (time) =>
-  new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-// One line under the steps saying what happens next. Until the kitchen
-// reports stages, times are what usually happens, not a promise.
-const getHint = (order, stage) => {
+// One line under the steps saying where the order is, from the API's
+// status. The call number is the one staff call out at the window.
+const getHint = (order) => {
   const pickup = isPickupOrder(order);
-  if (stage === "collected") return "Enjoy your meal! Thanks for ordering from e'sweet.";
-  const readyAt = getReadyAt(order);
-  const usually = readyAt
-    ? pickup
-      ? `Usually ready for pickup around ${formatTime(readyAt)}.`
-      : `Usually leaves the kitchen around ${formatTime(readyAt)}.`
-    : "";
-  if (stage === "on-the-way") {
-    if (!order.stageEstimated) {
+  const number = order.callNumber != null ? ` Your call number is #${order.callNumber}.` : "";
+  switch (order.status) {
+    case "received":
+      return `The kitchen has your order and will start on it shortly.${number}`;
+    case "preparing":
+      return `Your food is being cooked.${number}`;
+    case "ready":
       return pickup
-        ? "Your order is ready at the kitchen. Tap Collected once you have it."
-        : "Your rider is on the way. Tap Collected once you have your order.";
-    }
-    return `${usually} Tap Collected once you have ${
-      pickup ? "it" : "your order"
-    }.`.trim();
+        ? `Your order is ready at the window.${number}`
+        : "Your order is packed and waiting for a rider.";
+    case "out_for_delivery":
+      return "Your rider is on the way.";
+    case "completed":
+      return "Enjoy your meal! Thanks for ordering from e'sweet.";
+    case "cancelled":
+    case "rejected":
+      // The API's fixed text (with the refund promise) for a paid order.
+      return order.message || "This order was cancelled.";
+    default:
+      return "";
   }
-  return usually;
 };
 
 const trackMessage = (order) =>
@@ -46,8 +45,8 @@ const trackMessage = (order) =>
 
 // Order history's Track order: the order's progress through Order received
 // → Preparing order → Order on its way (Ready for pickup) → Order collected,
-// with the current stage highlighted. While it's on its way the footer
-// offers the green Collected button.
+// with the current stage highlighted, from the API's status. Settings asks
+// for the order again every 25 s while this is open (useOrderDetails).
 const TrackOrderPanel = ({ order, onClose, onCollect }) => {
   const closeRef = useRef(null);
   const titleId = useId();
@@ -64,7 +63,7 @@ const TrackOrderPanel = ({ order, onClose, onCollect }) => {
     steps.findIndex((step) => step.stage === stage),
   );
   const finished = stage === "collected";
-  const hint = getHint(order, stage);
+  const hint = getHint(order);
   const chatLink = whatsappLink(trackMessage(order));
 
   return (
@@ -165,11 +164,7 @@ const TrackOrderPanel = ({ order, onClose, onCollect }) => {
                   </p>
                   {current && (
                     <p className="mt-0.5 text-[12px] font-bold uppercase tracking-[0.06em] text-tomato">
-                      {finished
-                        ? "Done"
-                        : order.stageEstimated
-                          ? "Estimate"
-                          : "Now"}
+                      {finished ? "Done" : "Now"}
                     </p>
                   )}
                 </div>

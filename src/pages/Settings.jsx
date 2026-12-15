@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useState } from "react";
+import { AnimatePresence } from "framer-motion";
 import { useStore } from "../context/StoreContext";
 import { formatPhone } from "../lib/validation";
 import ActiveOrderCard from "../components/settings/ActiveOrderCard";
@@ -23,10 +24,16 @@ import MobileOrderDetail from "../components/settings/orders/MobileOrderDetail";
 import ReportOrderDialog from "../components/settings/orders/ReportOrderDialog";
 import ReorderDialog from "../components/settings/orders/ReorderDialog";
 import TrackOrderDialog from "../components/settings/orders/TrackOrderDialog";
+import PaymentReturn from "../components/settings/orders/PaymentReturn";
 import useOrderHistory, {
   ORDERS_PATH,
+  orderPath,
 } from "../components/settings/orders/useOrderHistory";
-import useOrdersRequest from "../components/settings/orders/useOrdersRequest";
+import useOrdersRequest, {
+  useOrderDetails,
+} from "../components/settings/orders/useOrdersRequest";
+import { isPaystackReturn } from "../lib/orders";
+import { useMenu } from "../lib/menu";
 import { getActiveOrderCard } from "../components/settings/orders/orderUtils";
 import { DESKTOP_QUERY } from "../components/settings/settingsStyles";
 import useAddressesRequest from "../components/settings/useAddressesRequest";
@@ -105,9 +112,8 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     deleteAddress,
     setDefaultAddress,
     ordersVersion,
+    refreshOrders,
     reorderItems,
-    collectOrder,
-    uncollectOrder,
     notifications,
     updateNotification,
   } = useStore();
@@ -152,15 +158,54 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     enabled: Boolean(user) && (isHome || isOrders),
     version: ordersVersion,
   });
-  const orders = ordersRequest.orders;
+  const { orders, loadDetail } = ordersRequest;
   const orderHistory = useOrderHistory({
     orders,
     orderCode,
     reorderItems,
-    collectOrder,
-    uncollectOrder,
+    loadDetail,
     showToast,
   });
+  // Today's menu, for order thumbnails and reorder (lib/menu shares one
+  // copy with the menu page).
+  useMenu();
+
+  // Back from Paystack (/settings/orders/{code}?reference=…): confirm the
+  // payment over the order. Closing it drops the parameters from the URL,
+  // so a reload doesn't ask again.
+  const [paymentReturnCode, setPaymentReturnCode] = useState(() =>
+    orderCode && isPaystackReturn(window.location.search) ? orderCode : null,
+  );
+  const closePaymentReturn = useCallback(() => {
+    setPaymentReturnCode(null);
+    if (orderCode) {
+      window.history.replaceState(window.history.state, "", orderPath(orderCode));
+    }
+  }, [orderCode]);
+  // Paid (or closed): the list and the order are fetched again.
+  const paymentSettled = useCallback(() => {
+    refreshOrders();
+    if (paymentReturnCode) loadDetail(paymentReturnCode);
+  }, [refreshOrders, paymentReturnCode, loadDetail]);
+
+  // The order open in details (or the URL) and the one in the tracker are
+  // loaded in full and asked for again every 25 s while still in progress.
+  useOrderDetails({
+    codes: [
+      orderCode,
+      orderHistory.selectedOrder?.id,
+      orderHistory.trackingId,
+      paymentReturnCode,
+    ],
+    orders,
+    loadDetail,
+    enabled: Boolean(user) && (isHome || isOrders),
+  });
+  // An order link that isn't this customer's (or doesn't exist).
+  const orderNotFound =
+    Boolean(orderCode) &&
+    ordersRequest.loaded &&
+    ordersRequest.missing.has(orderCode);
 
   const openAddAddress = useCallback(
     () => setAddressModal({ open: true, mode: "add", address: null }),
@@ -255,8 +300,8 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     detailProps: orderHistory.detailProps,
     onSelect: orderHistory.handleSelect,
     onTrack: orderHistory.handleTrack,
-    onCollect: orderHistory.handleCollect,
     onReorder: orderHistory.handleReorder,
+    notFoundCode: orderNotFound ? orderCode : null,
   };
 
   // Props for section pages that need state owned here. Saved addresses
@@ -320,7 +365,6 @@ const Settings = ({ route = SETTINGS_PATH }) => {
         <ActiveOrderCard
           order={activeOrderCard}
           onTrack={orderHistory.handleTrack}
-          onCollect={() => orderHistory.handleCollect(orderHistory.activeOrder)}
         />
       )}
     </>
@@ -439,8 +483,17 @@ const Settings = ({ route = SETTINGS_PATH }) => {
         open={Boolean(orderHistory.trackingOrder)}
         order={orderHistory.trackingOrder}
         onClose={orderHistory.closeTracking}
-        onCollect={orderHistory.handleCollect}
       />
+      <AnimatePresence>
+        {user && paymentReturnCode && (
+          <PaymentReturn
+            key={paymentReturnCode}
+            code={paymentReturnCode}
+            onClose={closePaymentReturn}
+            onSettled={paymentSettled}
+          />
+        )}
+      </AnimatePresence>
       <ReorderDialog
         open={Boolean(orderHistory.reorderOrder)}
         order={orderHistory.reorderOrder}

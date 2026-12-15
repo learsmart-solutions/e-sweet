@@ -13,7 +13,8 @@ import {
 // the card (OrderHistory renders it) and the total sits beside a compact
 // Track order button. Desktop: the label is inside the card and Track order
 // is full width. Track order opens the tracker; once the order
-// is on its way (or ready for pickup) it is the green Collected button.
+// is on its way (or ready for pickup) it would be the green Collected
+// button (off until the API has an endpoint: orderUtils canCollectOrder).
 //
 // Tapping the card opens the order's details (receipt, Report). The
 // summary is a button stretched over the card; Track order sits above it

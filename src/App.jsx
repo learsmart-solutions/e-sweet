@@ -51,13 +51,32 @@ const InviteRedirect = ({ code }) => {
   return null;
 };
 
+// Paystack's return after paying: /orders/{code}?trxref=…&reference=…
+// (the backend's callback today; backend PR #36 moves it to
+// /settings/orders/{code}). Order pages live in Settings, so this goes on
+// there with the query, where the payment is confirmed.
+const OrderReturnRedirect = ({ code }) => {
+  useEffect(() => {
+    navigate(`/settings/orders/${code}${window.location.search}`, {
+      replace: true,
+    });
+  }, [code]);
+  return null;
+};
+
 const App = () => {
   const route = useRoute();
   const settingsRoute = isSettingsRoute(route);
   const inviteCode = route.startsWith("/r/") ? route.slice(3) : null;
+  const orderReturnCode = route.startsWith("/orders/")
+    ? route.slice("/orders/".length)
+    : null;
   const homeRoute =
     route === "/" ||
-    (!knownRoutes.has(route) && !settingsRoute && inviteCode === null);
+    (!knownRoutes.has(route) &&
+      !settingsRoute &&
+      inviteCode === null &&
+      orderReturnCode === null);
   useRouteMeta(route, homeRoute);
 
   // The brand loader in index.html covers the screen until the first page
@@ -69,6 +88,9 @@ const App = () => {
   return (
     <StoreProvider>
       {inviteCode !== null && <InviteRedirect code={inviteCode} />}
+      {orderReturnCode !== null && (
+        <OrderReturnRedirect code={orderReturnCode} />
+      )}
       {route === "/menu" && <MenuPage />}
       {route === "/bag" && <MenuPage bagOpen bagStep="order" />}
       {route === "/checkout" && <MenuPage bagOpen bagStep="checkout" />}
@@ -77,7 +99,7 @@ const App = () => {
       {route === "/login" && <AuthPage mode="login" />}
       {settingsRoute && <Settings route={route} />}
       {homeRoute && <HomePage />}
-      {!homeRoute && (
+      {!homeRoute && orderReturnCode === null && (
         <WhatsAppFab
           hidden={
             route === "/bag" ||

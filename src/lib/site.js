@@ -67,7 +67,9 @@ export const ROUTE_TITLES = {
 
 export const titleForRoute = (route) => {
   if (ROUTE_TITLES[route]) return ROUTE_TITLES[route];
-  if (route.startsWith("/settings/orders/")) return ROUTE_TITLES["/settings/orders"];
+  if (route.startsWith("/settings/orders/") || route.startsWith("/orders/")) {
+    return ROUTE_TITLES["/settings/orders"];
+  }
   if (route.startsWith("/settings")) return ROUTE_TITLES["/settings"];
   return DEFAULT_TITLE;
 };

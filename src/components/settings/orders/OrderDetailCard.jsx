@@ -9,6 +9,8 @@ import {
 import { formatNaira } from "../../../lib/money";
 import { buttonVariants } from "../settingsStyles";
 import {
+  canPayOrder,
+  canReorderOrder,
   getOrderDeliveryFee,
   getOrderDiscount,
   getOrderMeta,
@@ -30,6 +32,8 @@ const OrderDetailCard = ({
   onShare,
   onReport,
   onReorder,
+  onPay,
+  paying = false,
   className = "",
 }) => {
   const subtotal = getOrderSubtotal(order);
@@ -52,6 +56,51 @@ const OrderDetailCard = ({
         </div>
         <OrderStatusPill order={order} />
       </header>
+
+      {/* The API's fixed message for a paid order that was rejected or
+          cancelled (the refund promise). */}
+      {order.message && (
+        <p
+          role="status"
+          className="rounded-[16px] bg-ink px-4 py-3 text-[13px] font-semibold leading-relaxed text-cream-light"
+        >
+          {order.message}
+        </p>
+      )}
+
+      {canPayOrder(order) && (
+        <div className="flex flex-col gap-3 rounded-[16px] bg-[#FFF1D6] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-[13px] leading-relaxed text-ink">
+            This order isn&rsquo;t paid yet. The kitchen starts once it is;
+            unpaid orders expire after 30 minutes.
+          </p>
+          <button
+            type="button"
+            onClick={() => onPay?.(order)}
+            disabled={paying}
+            className={`${buttonVariants.red} shrink-0 disabled:opacity-60`}
+          >
+            {paying ? "Opening Paystack…" : `Pay ${formatNaira(total)}`}
+          </button>
+        </div>
+      )}
+
+      {/* Given when the order is paid; called out when the food is ready. */}
+      {order.isActive && order.callNumber != null && (
+        <p className="text-[13px] text-ink">
+          Your call number is{" "}
+          <span className="font-display text-[18px] font-extrabold text-tomato">
+            #{order.callNumber}
+          </span>
+          {order.type === "Pickup" ? ": we'll call it at the window." : "."}
+        </p>
+      )}
+
+      {!order.items && (
+        <p role="status" className="text-[13px] text-muted">
+          Loading the items…
+        </p>
+      )}
 
       <ul className="flex flex-col gap-3.5">
         {(order.items ?? []).map((item, index) => (
@@ -80,63 +129,67 @@ const OrderDetailCard = ({
         ))}
       </ul>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-[16px] bg-[#FAF2EB] p-4">
-          <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
-            Address
-          </p>
-          <p className="mt-1 text-[13px] font-semibold leading-snug text-ink">
-            {order.address || "—"}
-          </p>
+      {/* Address and amounts come with the full order (a summary from
+          the list has only the total). */}
+      {order.detailLoaded && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="rounded-[16px] bg-[#FAF2EB] p-4">
+            <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
+              Address
+            </p>
+            <p className="mt-1 text-[13px] font-semibold leading-snug text-ink">
+              {order.address || "—"}
+            </p>
 
-          <p className="mt-3 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
-            Payment
-          </p>
-          <p className="mt-1 text-[13px] font-semibold text-ink">
-            {order.payment || "—"}
-          </p>
+            <p className="mt-3 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
+              Payment
+            </p>
+            <p className="mt-1 text-[13px] font-semibold text-ink">
+              {order.payment || "—"}
+            </p>
 
-          {order.kitchenNote && (
-            <>
-              <p className="mt-3 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
-                Kitchen note
-              </p>
-              <p className="mt-1 text-[13px] leading-relaxed text-ink">
-                {order.kitchenNote}
-              </p>
-            </>
-          )}
-        </div>
-
-        <div className="rounded-[16px] bg-[#FAF2EB] p-4">
-          <dl className="flex flex-col gap-2 text-[13px] text-ink">
-            <div className="flex items-baseline justify-between gap-3">
-              <dt>Subtotal</dt>
-              <dd className="font-semibold">{formatNaira(subtotal)}</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-3">
-              <dt>
-                Packs ({packCount} × {formatNaira(getOrderPackUnitFee(order))})
-              </dt>
-              <dd className="font-semibold">{formatNaira(packFee)}</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-3">
-              <dt>Delivery fee</dt>
-              <dd className="font-semibold">{formatNaira(deliveryFee)}</dd>
-            </div>
-            {discount > 0 && (
-              <div className="flex items-baseline justify-between gap-3">
-                <dt>Coupon</dt>
-                <dd className="font-semibold">−{formatNaira(discount)}</dd>
-              </div>
+            {order.kitchenNote && (
+              <>
+                <p className="mt-3 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
+                  Kitchen note
+                </p>
+                <p className="mt-1 text-[13px] leading-relaxed text-ink">
+                  {order.kitchenNote}
+                </p>
+              </>
             )}
-            <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-[#EADCCD] pt-2 text-[15px] font-extrabold">
-              <dt>Total</dt>
-              <dd>{formatNaira(total)}</dd>
-            </div>
-          </dl>
+          </div>
+
+          <div className="rounded-[16px] bg-[#FAF2EB] p-4">
+            <dl className="flex flex-col gap-2 text-[13px] text-ink">
+              <div className="flex items-baseline justify-between gap-3">
+                <dt>Subtotal</dt>
+                <dd className="font-semibold">{formatNaira(subtotal)}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt>
+                  Packs ({packCount} × {formatNaira(getOrderPackUnitFee(order))})
+                </dt>
+                <dd className="font-semibold">{formatNaira(packFee)}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt>Delivery fee</dt>
+                <dd className="font-semibold">{formatNaira(deliveryFee)}</dd>
+              </div>
+              {discount > 0 && (
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt>Coupon</dt>
+                  <dd className="font-semibold">−{formatNaira(discount)}</dd>
+                </div>
+              )}
+              <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-[#EADCCD] pt-2 text-[15px] font-extrabold">
+                <dt>Total</dt>
+                <dd>{formatNaira(total)}</dd>
+              </div>
+            </dl>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="flex flex-col gap-2.5">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -166,9 +219,9 @@ const OrderDetailCard = ({
           >
             Report an order
           </button>
-          {/* An active order is still in progress, so there's nothing to
-              reorder yet. */}
-          {!order.isActive && (
+          {/* An active order is still in progress and an unpaid one can
+              still be paid, so there's nothing to reorder yet. */}
+          {canReorderOrder(order) && (
             <button
               type="button"
               onClick={() => onReorder(order)}

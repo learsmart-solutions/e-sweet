@@ -1,26 +1,10 @@
-import { menuItems } from "../../../data/menu";
 import { formatNaira } from "../../../lib/money";
-import { TAKEAWAY_PACK_FEE } from "../../../lib/pricing";
-import { ORDER_STAGES, getOrderStage } from "../../../lib/orders";
+import { currentMenu } from "../../../lib/menu";
+import { ENDED_WITHOUT_FOOD, IN_KITCHEN_STATUSES } from "../../../lib/orders";
 
-const menuItemById = Object.fromEntries(
-  menuItems.map((item) => [item.id, item]),
-);
-
-// Short names used in the order-history list and the active-order summary.
-const shortNames = {
-  "smoky-jollof": "Jollof",
-  "asun-peppered-goat": "Asun",
-  "chilled-zobo": "Zobo",
-  "pounded-yam": "Pounded yam",
-  "efo-riro": "Efo riro",
-  shawarma: "Chicken shawarma",
-  "lss-chicken": "Fried chicken",
-  "lss-fried-turkey": "Fried turkey",
-  "spicy-moi-moi": "Moi-moi",
-  "dodo-pepper-dip": "Dodo",
-  "fresh-juices": "Juice",
-};
+// Helpers for Order history. Orders come from the API through
+// lib/orders `toOrder` (amounts already in naira); `items` is null on an
+// order that has only its summary so far (see useOrdersRequest).
 
 const parseOrderDate = (iso) => {
   if (!iso) return null;
@@ -62,58 +46,54 @@ export const getOrderMeta = (order) =>
     .filter(Boolean)
     .join(" · ");
 
+// ---- Today's menu -----------------------------------------------------------
+
+// The item on today's menu an old order line stands for: the same menu item
+// id, or failing that an item with the same name (staff may have re-created
+// a dish, which gives it a new id).
+export const findCurrentMenuItem = (item) => {
+  const { items } = currentMenu();
+  if (!item) return null;
+  const byId = items.find((menuItem) => menuItem.id === item.menuItemId);
+  if (byId) return byId;
+  const name = item.name?.trim().toLowerCase();
+  return name
+    ? (items.find((menuItem) => menuItem.name.trim().toLowerCase() === name) ??
+        null)
+    : null;
+};
+
+// Order lines carry no picture: the menu's (or our local one for its slug).
 export const getItemImage = (item) =>
-  item?.image || menuItemById[item?.menuItemId]?.image || null;
+  item?.image || findCurrentMenuItem(item)?.image || null;
 
-export const isDrinkItem = (item) =>
-  menuItemById[item?.menuItemId]?.category === "Drinks";
+// ---- Amounts (all from the API, in naira) -----------------------------------
 
-export const getOrderSubtotal = (order) =>
+const sumItems = (order) =>
   (order.items ?? []).reduce(
     (total, item) => total + Number(item.unitPrice || 0) * Number(item.qty || 0),
     0,
   );
 
-export const getOrderPackCount = (order) =>
-  order.packCount ??
-  (order.items ?? [])
-    .filter((item) => !isDrinkItem(item))
-    .reduce((total, item) => total + Number(item.qty || 0), 0);
-
-// The pack fee charged on this order. Orders saved before `packUnitFee`
-// existed fall back to their total pack fee ÷ packs, then today's fee.
-export const getOrderPackUnitFee = (order) => {
-  if (order.packUnitFee != null) return Number(order.packUnitFee);
-  const count = getOrderPackCount(order);
-  if (order.packFee != null && count > 0) return Number(order.packFee) / count;
-  return TAKEAWAY_PACK_FEE;
-};
-
-export const getOrderPackFee = (order) =>
-  Number(order.packFee ?? getOrderPackCount(order) * getOrderPackUnitFee(order));
-
+export const getOrderSubtotal = (order) => Number(order.subtotal ?? sumItems(order));
+export const getOrderPackCount = (order) => Number(order.packCount || 0);
+export const getOrderPackUnitFee = (order) => Number(order.packUnitFee || 0);
+export const getOrderPackFee = (order) => Number(order.packFee || 0);
 export const getOrderDeliveryFee = (order) => Number(order.deliveryFee || 0);
-
-// A referral coupon taken off at checkout (one per order).
 export const getOrderDiscount = (order) => Number(order.discount || 0);
+export const getOrderTotal = (order) => Number(order.total || 0);
 
-export const getOrderTotal = (order) =>
-  Number(
-    order.total ??
-      getOrderSubtotal(order) +
-        getOrderPackFee(order) +
-        getOrderDeliveryFee(order) -
-        getOrderDiscount(order),
-  );
+// ---- Titles -----------------------------------------------------------------
+
+const itemCountText = (order) =>
+  `${order.itemCount ?? 0} ${order.itemCount === 1 ? "item" : "items"}`;
 
 export const getOrderShortTitle = (order) => {
-  const items = order.items ?? [];
+  const items = order.items;
+  // Only the summary so far: say how many items until the names load.
+  if (!items) return itemCountText(order);
   if (items.length === 0) return "Order";
-
-  const names = items.map(
-    (item) => item.shortName || shortNames[item.menuItemId] || item.name,
-  );
-
+  const names = items.map((item) => item.name);
   if (names.length === 2) return names.join(" & ");
   if (items.length === 1 && Number(items[0].qty) > 1) {
     return `${names[0]} ×${items[0].qty}`;
@@ -122,31 +102,53 @@ export const getOrderShortTitle = (order) => {
 };
 
 export const getActiveSummary = (order) =>
-  (order.items ?? [])
-    .map((item) => {
-      const name = item.shortName || shortNames[item.menuItemId] || item.name;
-      return Number(item.qty) > 1 ? `${name} ×${item.qty}` : name;
-    })
-    .join(", ");
+  order.items
+    ? order.items
+        .map((item) =>
+          Number(item.qty) > 1 ? `${item.name} ×${item.qty}` : item.name,
+        )
+        .join(", ")
+    : itemCountText(order);
 
-// Status pills and the active card read `order.isActive` and
-// `order.stage`, which useOrderHistory sets from lib/orders and the
-// current time. Stages: Order received → Preparing order → Order on its way
-// → Order delivered for delivery orders; pickup orders are "Ready for
-// pickup" and "Order collected" instead. Until the kitchen reports stages,
-// a stage reached by the clock (`order.stageEstimated`) is worded as
-// expected, not done. An in-progress order past its active window is
-// "Placed": the customer never confirmed they got it.
+// ---- Status -----------------------------------------------------------------
+//
+// The API's status is the order's stage; nothing here guesses from the
+// clock. The tracker's four steps: Order received → Preparing order →
+// Order on its way (Ready for pickup) → Order delivered (collected).
+
+export const ORDER_STAGES = ["received", "cooking", "on-the-way", "collected"];
 
 export const isPickupOrder = (order) => order?.type === "Pickup";
 
-export const getStage = (order) => order?.stage ?? getOrderStage(order);
+// In the kitchen or on the road: the order gets the red "active" card.
+export const isActiveStatus = (status) => IN_KITCHEN_STATUSES.has(status);
+
+// The tracker step for an API status. A delivery that's `ready` is packed
+// and waiting for a rider, so it's still on the kitchen's step.
+export const stageForStatus = (order) => {
+  switch (order?.status) {
+    case "received":
+      return "received";
+    case "preparing":
+      return "cooking";
+    case "ready":
+      return isPickupOrder(order) ? "on-the-way" : "cooking";
+    case "out_for_delivery":
+      return "on-the-way";
+    case "completed":
+      return "collected";
+    case "awaiting_payment":
+      return "awaiting-payment";
+    default:
+      return "cancelled";
+  }
+};
+
+export const getStage = (order) => order?.stage ?? stageForStatus(order);
 
 // The tracker's steps for this order, in order.
 export const getTrackingSteps = (order) => {
   const pickup = isPickupOrder(order);
-  const expected =
-    Boolean(order?.stageEstimated) && getStage(order) === "on-the-way";
   return ORDER_STAGES.map((stage) => ({
     stage,
     label:
@@ -156,66 +158,71 @@ export const getTrackingSteps = (order) => {
           ? "Preparing order"
           : stage === "on-the-way"
             ? pickup
-              ? expected
-                ? "Expected ready for pickup"
-                : "Ready for pickup"
-              : expected
-                ? "Expected on its way"
-                : "Order on its way"
+              ? "Ready for pickup"
+              : "Order on its way"
             : pickup
               ? "Order collected"
               : "Order delivered",
   }));
 };
 
-// On its way (or ready for pickup): the customer can now confirm they've
-// got it, so Track order becomes the green Collected button.
-export const canCollectOrder = (order) =>
-  Boolean(order?.isActive) && getStage(order) === "on-the-way";
+// TODO (API): the customer used to confirm "Collected" themselves. There's
+// no endpoint for that (staff complete the order), so the green Collected
+// button never shows; it comes back with POST /orders/{code}/collected.
+export const canCollectOrder = () => false;
 
-const PILL_LABELS = {
-  received: "Received",
-  cooking: "Preparing",
-  collected: "Collected",
-  cancelled: "Cancelled",
-};
+// Waiting for the customer to pay (or retry paying) on Paystack.
+export const canPayOrder = (order) => order?.status === "awaiting_payment";
+
+// Reorder is for orders that are done with: not in the kitchen, and not
+// still waiting to be paid (that one gets Pay instead).
+export const canReorderOrder = (order) =>
+  !order?.isActive && order?.status !== "awaiting_payment";
 
 export const getOrderStatusTone = (order) => {
   if (order.isActive) return "active";
-  const stage = getStage(order);
-  if (stage === "cancelled") return "cancelled";
-  // Collected and Placed orders share the quiet past-order pill.
+  if (order.status === "awaiting_payment") return "pending";
+  if (ENDED_WITHOUT_FOOD.has(order.status)) return "cancelled";
   return "delivered";
 };
 
 export const getOrderStatusLabel = (order) => {
-  const stage = getStage(order);
-  if (order.isActive) {
-    if (stage === "on-the-way") {
-      return isPickupOrder(order) ? "Ready" : "On its way";
-    }
-    return PILL_LABELS[stage] ?? "Received";
+  const pickup = isPickupOrder(order);
+  switch (order.status) {
+    case "awaiting_payment":
+      return "Awaiting payment";
+    case "received":
+      return "Received";
+    case "preparing":
+      return "Preparing";
+    case "ready":
+      return pickup ? "Ready" : "Packed";
+    case "out_for_delivery":
+      return "On its way";
+    case "completed":
+      return pickup ? "Collected" : "Delivered";
+    case "rejected":
+      return "Declined";
+    case "expired":
+      return "Expired";
+    default:
+      return "Cancelled";
   }
-  if (stage === "collected") {
-    return isPickupOrder(order) ? "Collected" : "Delivered";
-  }
-  if (stage === "cancelled") return PILL_LABELS[stage];
-  return "Placed";
 };
 
 export const getActiveHeadline = (order) => {
-  const stage = getStage(order);
-  const expected = Boolean(order.stageEstimated);
-  if (stage === "on-the-way") {
-    if (isPickupOrder(order)) {
-      return expected ? "Should be ready for pickup" : "Ready for pickup";
-    }
-    return expected ? "Should be on its way" : "On its way to you";
+  switch (order.status) {
+    case "preparing":
+      return "Preparing your order";
+    case "ready":
+      return isPickupOrder(order)
+        ? "Ready for pickup"
+        : "Packed, waiting for a rider";
+    case "out_for_delivery":
+      return "On its way to you";
+    default:
+      return "Order received";
   }
-  if (stage === "cooking") {
-    return expected ? "Should be in the kitchen" : "Preparing your order";
-  }
-  return "Order received";
 };
 
 // For the red card on Settings home: one bar per stage, filled up to and
@@ -232,11 +239,13 @@ export const getActiveOrderCard = (order) => {
   };
 };
 
-// Availability comes from today's menu, not from a flag stored on the old
-// order. Items that have been removed are skipped; once the kitchen feed
-// marks menu items sold out, that same check catches them.
+// ---- Reorder ----------------------------------------------------------------
+
+// Availability comes from today's menu (GET /menu), not from the old order:
+// "removed" when nothing on the menu matches it, "sold-out" when it's sold
+// out today.
 export const getItemAvailability = (item) => {
-  const menuItem = menuItemById[item?.menuItemId];
+  const menuItem = findCurrentMenuItem(item);
   if (!menuItem) return "removed";
   if (menuItem.soldOut) return "sold-out";
   return "available";
@@ -252,6 +261,15 @@ export const getUnavailableItems = (order) =>
     .map((item) => ({ item, reason: getItemAvailability(item) }))
     .filter(({ reason }) => reason !== "available");
 
+// The bag entries for a reorder, under today's menu ids.
+export const getReorderEntries = (order) =>
+  getAvailableItems(order).map((item) => ({
+    id: findCurrentMenuItem(item).id,
+    qty: item.qty,
+  }));
+
+// ---- Receipt ----------------------------------------------------------------
+
 export const buildReceiptText = (order) => {
   const itemLines = (order.items ?? []).map(
     (item) =>
@@ -263,6 +281,7 @@ export const buildReceiptText = (order) => {
   return [
     `e'sweet — Order #${order.id}`,
     getOrderMeta(order),
+    `Status: ${getOrderStatusLabel(order)}`,
     "",
     ...itemLines,
     "",

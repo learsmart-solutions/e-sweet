@@ -1,20 +1,80 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { dishes } from "../../data/menu";
+import { useMenu } from "../../lib/menu";
+import { formatNaira } from "../../lib/money";
 import { Link } from "../../lib/router";
 import { useStore } from "../../context/StoreContext";
 import usePauseOffscreen from "../../hooks/usePauseOffscreen";
 import { useDecodeImages, useScrollTrack } from "./animations/hooks";
 import { toastPop } from "./animations/presets";
 
-// Decoded before the rail reaches the viewport so the first horizontal pass
-// never hitches on image decoding.
-const dishImages = dishes.map((dish) => dish.image);
+const RAIL_SIZE = 5;
+
+// The rail's dishes from the live menu: the curated ones first (in
+// data/menu.js order, with their landing pictures), then, if some of those
+// are off the menu, other dishes that have a cut-out picture, bestsellers
+// first. Sold-out items are left out. Drinks and pictures that need a light
+// background to blend into don't suit the dark rail.
+const liveRailDishes = (items) => {
+  const available = items.filter((item) => !item.soldOut);
+  const bySlug = new Map(available.map((item) => [item.slug, item]));
+  const picked = [];
+  const add = (item, image) => {
+    if (!item || picked.length >= RAIL_SIZE) return;
+    if (picked.some((dish) => dish.id === item.id)) return;
+    picked.push({
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      price: item.price,
+      image,
+    });
+  };
+
+  dishes.forEach((dish) => dish.slug && add(bySlug.get(dish.slug), dish.image));
+  available
+    .filter(
+      (item) =>
+        item.image &&
+        item.imageFit === "contain" &&
+        !item.imageBlend &&
+        item.category !== "Drinks",
+    )
+    .sort((a, b) => Number(Boolean(b.badge)) - Number(Boolean(a.badge)))
+    .forEach((item) => add(item, item.image));
+  return picked;
+};
+
+// Until the menu loads (or if it can't), the curated dishes without prices,
+// so the rail never shows a price the menu doesn't charge.
+const fallbackDishes = dishes.map(({ id, name, description, image }) => ({
+  id,
+  name,
+  description,
+  price: null,
+  image,
+}));
 
 const DishRail = () => {
   const sectionRef = useRef(null);
   const [toast, setToast] = useState(null);
   const { user } = useStore();
+  // Loads the shared menu once; the menu page reuses it.
+  const menu = useMenu();
+
+  const railDishes = useMemo(() => {
+    if (menu.status !== "ready") return fallbackDishes;
+    const live = liveRailDishes(menu.items);
+    return live.length > 0 ? live : fallbackDishes;
+  }, [menu.status, menu.items]);
+
+  // Decoded before the rail reaches the viewport so the first horizontal
+  // pass never hitches on image decoding.
+  const dishImages = useMemo(
+    () => railDishes.map((dish) => dish.image),
+    [railDishes],
+  );
 
   usePauseOffscreen(sectionRef);
   const { viewportRef, trackRef, x } = useScrollTrack(sectionRef);
@@ -66,7 +126,7 @@ const DishRail = () => {
               style={{ x }}
               className="dish-track flex w-max gap-4 sm:gap-5"
             >
-              {dishes.map((dish) => (
+              {railDishes.map((dish) => (
                 <article
                   key={dish.id}
                   className="group flex w-[78vw] max-w-[300px] shrink-0 flex-col overflow-hidden rounded-[20px] bg-card p-3.5 transition-transform duration-300 hover:-translate-y-1 [@media(max-height:650px)]:w-[64vw] sm:w-[250px] sm:p-4"
@@ -97,9 +157,15 @@ const DishRail = () => {
                     </p>
 
                     <div className="mt-auto flex items-center justify-between gap-3 pt-3">
-                      <p className="font-display text-[20px] font-black tracking-[-0.02em] text-gold">
-                        ₦{dish.price}
-                      </p>
+                      {dish.price != null ? (
+                        <p className="font-display text-[20px] font-black tracking-[-0.02em] text-gold">
+                          {formatNaira(dish.price)}
+                        </p>
+                      ) : (
+                        <p className="text-[12px] font-semibold text-cream/45">
+                          See price on the menu
+                        </p>
+                      )}
                       <button
                         type="button"
                         onClick={handleAdd}

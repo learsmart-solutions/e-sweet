@@ -1,33 +1,31 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
   useState,
 } from "react";
-import { menuItems } from "../data/menu";
-import { createOrderCode } from "../lib/orderCode";
-import {
-  clearOrders,
-  markOrderCollected,
-  saveOrder,
-  undoOrderCollected,
-} from "../lib/orders";
 import { clearFoodPreferences } from "../lib/foodPreferences";
-import { TAKEAWAY_PACK_FEE } from "../lib/pricing";
 import {
   clearReferralAccount,
   grantWelcomeCoupon,
-  markCouponUsed,
   normalizeReferralCode,
-  readReferralAccount,
   takePendingReferral,
 } from "../lib/referrals";
 import { fetchMe, logOut, toUser, updateMe } from "../lib/auth";
 import { isApiError } from "../lib/api";
+import { loadMenu, useMenu } from "../lib/menu";
+import {
+  bagLines,
+  fetchQuote,
+  MAX_ITEM_QUANTITY,
+  unavailableItemId,
+} from "../lib/checkout";
+import { nairaFromKobo } from "../lib/money";
 
 // Fields PATCH /me accepts. Email isn't one: customers can't change it at
-// launch (support does), and orders and coupons here are keyed by it.
+// launch (support does), and coupons here are keyed by it.
 const API_PROFILE_FIELDS = ["firstName", "lastName", "phone", "referralCode"];
 
 const StoreContext = createContext(null);
@@ -41,6 +39,7 @@ const LEGACY_ACCOUNT_KEY = "esweet-account";
 // Profile photos, by customer id. The API has no photo yet, so they stay on
 // this device: { [id]: dataUrl }.
 const PHOTOS_KEY = "esweet-photos";
+// The bag: { [menuItemId]: quantity }, keyed by the API's menu item ids.
 const CART_KEY = "esweet-cart";
 const ADDRESSES_KEY = "esweet-addresses";
 const NOTIFICATIONS_KEY = "esweet-notifications";
@@ -88,12 +87,38 @@ const withPhoto = (user) => {
   return { ...user, photo: photos[user.id] ?? null };
 };
 
+// The API's menu item ids are UUIDs. A bag saved by the prototype was keyed
+// by its own slugs ("smoky-jollof"), which the API doesn't know, so those
+// entries are dropped on load rather than failing every quote.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const readCart = () => {
+  const stored = readJson(CART_KEY, {});
+  if (!stored || typeof stored !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(stored).filter(
+      ([id, quantity]) => UUID.test(id) && Number(quantity) > 0,
+    ),
+  );
+};
+
+// How long the bag waits after the last + or − before asking for a price,
+// so tapping + five times sends one quote, not five.
+const QUOTE_DELAY_MS = 300;
+
 export const StoreProvider = ({ children }) => {
   const [user, setUser] = useState(readCachedUser);
   // False until GET /me has answered once, so pages can tell "signed out"
   // from "not checked yet".
   const [sessionChecked, setSessionChecked] = useState(false);
-  const [cart, setCart] = useState(() => readJson(CART_KEY, {}));
+  const [cart, setCart] = useState(readCart);
+  // Pickup or delivery. Lives here, not in checkout, because the quote (and
+  // so the bag's total in the nav) depends on it.
+  const [fulfilment, setFulfilment] = useState("delivery");
+  // The bag's note for the kitchen. Kept here because the bag and checkout
+  // are separate screens; null until the customer edits it, so it starts
+  // from their Food preferences.
+  const [kitchenNote, setKitchenNote] = useState(null);
   const [addresses, setAddresses] = useState(() =>
     readJson(ADDRESSES_KEY, []),
   );
@@ -107,11 +132,13 @@ export const StoreProvider = ({ children }) => {
       ? accounts
       : {};
   });
-  // Bumped after a coupon changes so `coupons` re-reads storage.
-  const [couponsVersion, setCouponsVersion] = useState(0);
-  // Orders live in lib/orders (the stand-in for the orders API). Bumped
-  // after checkout saves one, so an open Order history requests them again.
+  // Bumped when the customer's orders changed (back from paying), so an
+  // open Order history asks GET /me/orders again.
   const [ordersVersion, setOrdersVersion] = useState(0);
+  const refreshOrders = useCallback(
+    () => setOrdersVersion((value) => value + 1),
+    [],
+  );
 
   useEffect(() => {
     if (user) writeJson(USER_KEY, user);
@@ -145,10 +172,6 @@ export const StoreProvider = ({ children }) => {
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    writeJson(CART_KEY, cart);
-  }, [cart]);
 
   useEffect(() => {
     writeJson(ADDRESSES_KEY, addresses);
@@ -255,40 +278,11 @@ export const StoreProvider = ({ children }) => {
     );
   };
 
-  // Called by checkout when an order is placed. saveOrder writes it under
-  // the signed-in account straight away, so a reload right after checkout
-  // can't lose it.
-  const addOrder = (order) => {
-    if (!order || !user) return null;
-    const saved = saveOrder(user, {
-      ...order,
-      id: order.id || createOrderCode(),
-    });
-    setOrdersVersion((value) => value + 1);
-    return saved;
-  };
-
-  // The customer confirms they have their order (the green Collected
-  // button). Bumping ordersVersion fetches the orders again.
-  const collectOrder = (id) => {
-    if (!user) return null;
-    const updated = markOrderCollected(user, id);
-    if (updated) setOrdersVersion((value) => value + 1);
-    return updated;
-  };
-
-  // Undo for collectOrder, from the "collected" toast.
-  const uncollectOrder = (id) => {
-    if (!user) return null;
-    const restored = undoOrderCollected(user, id);
-    if (restored) setOrdersVersion((value) => value + 1);
-    return restored;
-  };
-
+  // The API takes at most 50 of one item per order.
   const addItem = (id) => {
     setCart((current) => ({
       ...current,
-      [id]: (current[id] || 0) + 1,
+      [id]: Math.min(MAX_ITEM_QUANTITY, (current[id] || 0) + 1),
     }));
   };
 
@@ -305,7 +299,7 @@ export const StoreProvider = ({ children }) => {
     setCart((current) => {
       const next = { ...current };
       Object.entries(wanted).forEach(([id, qty]) => {
-        next[id] = Math.max(next[id] || 0, qty);
+        next[id] = Math.min(MAX_ITEM_QUANTITY, Math.max(next[id] || 0, qty));
       });
       return next;
     });
@@ -321,7 +315,10 @@ export const StoreProvider = ({ children }) => {
     });
   };
 
-  const clearCart = () => setCart({});
+  const clearCart = () => {
+    setCart({});
+    setKitchenNote(null);
+  };
 
   // After any sign-in answer from the API (email code, password, Google).
   const signIn = (customer) => {
@@ -362,13 +359,12 @@ export const StoreProvider = ({ children }) => {
 
     // The welcome coupon is still the prototype's (there's no coupons API
     // yet): once the server accepts a friend's code, the first order gets it.
+    // TODO (API): coupons and referral credit have no endpoint yet, and
+    // checkout doesn't apply them (the server prices every order).
     if (changes.referralCode) {
       takePendingReferral();
       const code = normalizeReferralCode(changes.referralCode);
-      if (code) {
-        grantWelcomeCoupon(next.email, code);
-        setCouponsVersion((v) => v + 1);
-      }
+      if (code) grantWelcomeCoupon(next.email, code);
     }
     return next;
   };
@@ -378,11 +374,11 @@ export const StoreProvider = ({ children }) => {
   // coupons, food preferences, notification choices and the profile. The
   // bag is kept, the same as signing out, so a half-finished order isn't
   // lost.
-  // TODO (API): DELETE /me does all of this on the server.
+  // TODO (API): DELETE /me does all of this on the server, orders included
+  // (they live only on the server now, so nothing here can remove them).
   const deleteAccount = () => {
     const email = user?.email;
     if (email) {
-      clearOrders(email);
       clearReferralAccount(email);
       clearFoodPreferences(email);
       const { [accountKey]: _removed, ...otherAccounts } = notificationsByAccount;
@@ -397,8 +393,6 @@ export const StoreProvider = ({ children }) => {
       delete photos[user.id];
       writeJson(PHOTOS_KEY, photos);
     }
-    setCouponsVersion((value) => value + 1);
-    setOrdersVersion((value) => value + 1);
     // TODO (API): DELETE /me isn't built yet, so the account itself stays
     // on the server; this signs out and clears what this device holds.
     logOut().catch(() => {});
@@ -413,77 +407,136 @@ export const StoreProvider = ({ children }) => {
     setUser(null);
   };
 
-  // Every coupon on the account, used ones included. Checkout offers the
-  // unused ones and applies at most one per order.
-  const coupons = useMemo(
-    () => (user ? readReferralAccount(user.email).coupons : []),
-    // couponsVersion is how a redeemed coupon gets picked up.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [user, couponsVersion],
-  );
+  // The menu, shared with the menu page (lib/menu). The bag only reads it;
+  // the menu page is what keeps it fresh.
+  const menu = useMenu();
+  const menuReady = menu.status === "ready";
 
-  const redeemCoupon = (couponId, orderCode) => {
-    if (!user) return;
-    markCouponUsed(user.email, couponId, orderCode);
-    setCouponsVersion((value) => value + 1);
-  };
-
+  // The bag's items in menu order, each with its quantity. Prices on these
+  // are the menu's (from the API); totals come only from the quote below.
+  // An id the menu no longer has (archived or deleted) is left out: the API
+  // would refuse it and there's nothing to show for it. Sold-out items stay,
+  // marked, so the customer sees what happened.
   const cartEntries = useMemo(
     () =>
-      menuItems
+      menu.items
         .filter((item) => cart[item.id] > 0)
         .map((item) => ({ ...item, quantity: cart[item.id] })),
-    [cart],
+    [menu.items, cart],
   );
 
+  // Until the menu has loaded, every saved quantity counts.
   const cartCount = useMemo(
-    () => Object.values(cart).reduce((total, quantity) => total + quantity, 0),
-    [cart],
+    () =>
+      (menuReady ? cartEntries.map((item) => item.quantity) : Object.values(cart))
+        .reduce((total, quantity) => total + quantity, 0),
+    [menuReady, cartEntries, cart],
   );
 
-  const subtotal = useMemo(
-    () =>
-      cartEntries.reduce(
-        (total, item) => total + item.price * item.quantity,
-        0,
-      ),
-    [cartEntries],
+  // Saved for the next visit; once the menu has loaded, without the items
+  // it no longer has.
+  useEffect(() => {
+    writeJson(
+      CART_KEY,
+      menuReady
+        ? Object.fromEntries(cartEntries.map((item) => [item.id, item.quantity]))
+        : cart,
+    );
+  }, [menuReady, cartEntries, cart]);
+
+  // ---- The server's price for the bag (POST /checkout/quote) ----
+  //
+  // Asked again whenever the bag or pickup/delivery changes. `key` names the
+  // bag a quote was for, so a quote for an older bag is never taken for the
+  // current one: until the new answer arrives the old numbers are only
+  // `shown` (dimmed), never `data`.
+  const lines = useMemo(() => bagLines(cartEntries), [cartEntries]);
+  const quoteKey = lines.length
+    ? JSON.stringify({ fulfilmentType: fulfilment, items: lines })
+    : null;
+  const [quoteState, setQuoteState] = useState({
+    key: null,
+    data: null,
+    error: null,
+    lastData: null,
+  });
+  const [quoteAttempt, setQuoteAttempt] = useState(0);
+  const retryQuote = useCallback(
+    () => setQuoteAttempt((value) => value + 1),
+    [],
   );
 
-  // One take-away pack is charged per food item. Drinks do not need a
-  // take-away pack, so they are excluded from the pack count.
-  const packCount = useMemo(
-    () =>
-      cartEntries.reduce(
-        (total, item) =>
-          item.category === "Drinks" ? total : total + item.quantity,
-        0,
-      ),
-    [cartEntries],
-  );
-  const packs = packCount * TAKEAWAY_PACK_FEE;
-  const bagTotal = subtotal + packs;
+  useEffect(() => {
+    if (!quoteKey) return undefined;
+    const request = JSON.parse(quoteKey);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetchQuote(request, { signal: controller.signal }).then(
+        (data) =>
+          setQuoteState({ key: quoteKey, data, error: null, lastData: data }),
+        (error) => {
+          if (error?.name === "AbortError") return;
+          setQuoteState((previous) => ({
+            key: quoteKey,
+            data: null,
+            error,
+            lastData: previous.lastData,
+          }));
+          // A sold-out item or a closed store means the menu we hold is out
+          // of date: fetch it again so the cards say so too.
+          if (isApiError(error, "ITEM_UNAVAILABLE", "STORE_CLOSED")) loadMenu();
+        },
+      );
+    }, QUOTE_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [quoteKey, quoteAttempt]);
+
+  const quoteCurrent = quoteState.key === quoteKey;
+  const quote = {
+    // The server's quote for the bag as it is now; null while it's asked
+    // for, or when the server refused it (see `error`).
+    data: quoteCurrent ? quoteState.data : null,
+    // The latest numbers to show, possibly for a slightly older bag while
+    // a new quote loads.
+    shown: quoteCurrent ? quoteState.data : quoteState.lastData,
+    loading: Boolean(quoteKey) && !quoteCurrent,
+    error: quoteCurrent ? quoteState.error : null,
+    // The bag item an ITEM_UNAVAILABLE answer points at.
+    unavailableId: quoteCurrent
+      ? unavailableItemId(quoteState.error, lines)
+      : null,
+    lines,
+    retry: retryQuote,
+  };
+
+  // Food and packs, without delivery: what the bag and the nav show before
+  // checkout. Null until the server has priced the bag.
+  const bagTotal = quote.shown
+    ? nairaFromKobo(quote.shown.subtotalKobo + quote.shown.packFeeKobo)
+    : null;
 
   const value = {
     user,
     cart,
     cartEntries,
     cartCount,
-    packCount,
-    subtotal,
-    packs,
+    fulfilment,
+    setFulfilment,
+    kitchenNote,
+    setKitchenNote,
+    quote,
     bagTotal,
-    coupons,
-    redeemCoupon,
+    menu,
     addresses,
     addAddress,
     updateAddress,
     deleteAddress,
     setDefaultAddress,
     ordersVersion,
-    addOrder,
-    collectOrder,
-    uncollectOrder,
+    refreshOrders,
     notifications,
     updateNotification,
     addItem,

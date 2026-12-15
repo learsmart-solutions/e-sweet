@@ -44,10 +44,14 @@ const readJson = async (response) => {
 
 /**
  * `apiRequest("/auth/login", { method: "POST", body: { email, password } })`
+ * `headers` adds request headers (e.g. Idempotency-Key).
  * Resolves with the parsed JSON body (null for 204). Throws OfflineError,
  * ServerUnavailableError or ApiError.
  */
-export const apiRequest = async (path, { method = "GET", body, signal } = {}) => {
+export const apiRequest = async (
+  path,
+  { method = "GET", body, signal, headers = {} } = {},
+) => {
   if (isOffline()) throw new OfflineError();
 
   let response;
@@ -59,6 +63,8 @@ export const apiRequest = async (path, { method = "GET", body, signal } = {}) =>
       headers: {
         Accept: "application/json",
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        // Extra headers a call needs, e.g. POST /orders' Idempotency-Key.
+        ...headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
