@@ -405,7 +405,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
 
       {/* Desktop */}
       <div className="mx-auto hidden w-full max-w-[1440px] flex-col px-8 pb-10 pt-5 lg:flex xl:px-[130px]">
-        <SettingsDesktopNav user={user} onSignOut={openConfirm} />
+        <SettingsDesktopNav />
         {!user ? (
           <main className="mt-[60px] flex justify-center">
             <SignedOutPrompt focusOnMount={justSignedOut} />
