@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { StoreProvider, useStore } from "./context/StoreContext";
 import { navigate, useRoute } from "./lib/router";
-import { savePendingReferral } from "./lib/referrals";
+import { REFERRALS_LIVE, savePendingReferral } from "./lib/referrals";
 import { useRouteMeta } from "./lib/seo";
 import { hideBootLoader } from "./lib/bootLoader";
 import HomePage from "./pages/HomePage";
@@ -45,7 +45,9 @@ const InviteRedirect = ({ code }) => {
       navigate("/menu", { replace: true });
       return;
     }
-    savePendingReferral(code);
+    // While referrals are off, an old invite link still leads to signup,
+    // just without its code.
+    if (REFERRALS_LIVE) savePendingReferral(code);
     navigate("/signup", { replace: true });
   }, [code, signedIn]);
 
@@ -79,6 +81,13 @@ const App = () => {
       inviteCode === null &&
       orderReturnCode === null);
   useRouteMeta(route, homeRoute);
+
+  // The Referral page is hidden while referrals are off (lib/referrals), so
+  // an old link or bookmark to it lands on Settings.
+  const referralHidden = !REFERRALS_LIVE && route === "/settings/referral";
+  useEffect(() => {
+    if (referralHidden) navigate("/settings", { replace: true });
+  }, [referralHidden]);
 
   // The brand loader in index.html covers the screen until the first page
   // has mounted.
