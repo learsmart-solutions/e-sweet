@@ -23,6 +23,12 @@ import {
   unavailableItemId,
 } from "../lib/checkout";
 import { nairaFromKobo } from "../lib/money";
+import { fetchPaymentState } from "../lib/orders";
+import {
+  forgetPayingOrder,
+  payingOrderCode,
+  settlePayingOrder,
+} from "../lib/payingOrder";
 
 // Fields PATCH /me accepts. Email isn't one: customers can't change it at
 // launch (support does), and coupons here are keyed by it.
@@ -319,6 +325,29 @@ export const StoreProvider = ({ children }) => {
     setCart({});
     setKitchenNote(null);
   };
+
+  // A customer who paid and never came back from Paystack still has the
+  // bag they paid for. On their next visit, empty it if that order is paid
+  // (lib/payingOrder.js); the order's page does the same for those who
+  // come back.
+  const userId = user?.id;
+  useEffect(() => {
+    const code = payingOrderCode();
+    if (!userId || !code) return undefined;
+    const controller = new AbortController();
+    fetchPaymentState(code, { signal: controller.signal })
+      .then((state) =>
+        settlePayingOrder(code, state, () => {
+          setCart({});
+          setKitchenNote(null);
+        }),
+      )
+      .catch((error) => {
+        // Not this account's order: nothing to settle; keep the bag.
+        if (isApiError(error, "NOT_FOUND")) forgetPayingOrder();
+      });
+    return () => controller.abort();
+  }, [userId]);
 
   // After any sign-in answer from the API (email code, password, Google).
   const signIn = (customer) => {
