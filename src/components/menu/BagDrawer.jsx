@@ -10,6 +10,7 @@ import { isApiError, ServerUnavailableError } from "../../lib/api";
 import { OfflineError } from "../../lib/request";
 import { loadMenu } from "../../lib/menu";
 import { formatKobo } from "../../lib/money";
+import { CHECKOUT_ATTEMPT_KEY, rememberPayingOrder } from "../../lib/payingOrder";
 import {
   newIdempotencyKey,
   placeOrder,
@@ -35,7 +36,7 @@ const KITCHEN_NOTE_MAX = 300;
 // a reload, a second tap) reuses the key and the API returns the order it
 // already placed instead of a duplicate. A changed bag is a new order and
 // gets a new key (the API refuses a key reused with another body).
-const ATTEMPT_KEY = "esweet-checkout-attempt";
+const ATTEMPT_KEY = CHECKOUT_ATTEMPT_KEY;
 
 const readAttempt = () => {
   try {
@@ -295,7 +296,6 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
     cartCount,
     addItem,
     removeItem,
-    clearCart,
     fulfilment,
     setFulfilment,
     kitchenNote,
@@ -319,6 +319,17 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
   const [submitting, setSubmitting] = useState(null);
   // A problem with the order as a whole (store closed, Paystack down, …).
   const [formError, setFormError] = useState(null);
+
+  // Back from Paystack, the browser can show this page from its
+  // back-forward cache with the button still on "Opening Paystack…". Free
+  // it, so the customer can tap Proceed again.
+  useEffect(() => {
+    const reset = (event) => {
+      if (event.persisted) setSubmitting(null);
+    };
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
 
   // Signed-in customers start with their saved Food preferences (kitchen
   // note and allergies) until they edit the note for this order.
@@ -534,11 +545,11 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
       refreshOrders();
       setSubmitting("paying");
       const checkout = await startPaymentWithRetry(code);
-      // Placed, and its checkout is ready: the bag's job is done. If the
-      // customer leaves Paystack without paying, the order's page lets
-      // them pay again until it expires.
-      saveAttempt(null);
-      clearCart();
+      // Placed, and its checkout is ready. The bag stays until the server
+      // says this order is paid (lib/payingOrder.js), so a customer who
+      // backs out of Paystack still has it. The attempt stays too: tapping
+      // Proceed again with the same bag reopens this order's checkout.
+      rememberPayingOrder(code);
       window.location.assign(checkout.authorizationUrl);
     } catch (error) {
       setSubmitting(null);

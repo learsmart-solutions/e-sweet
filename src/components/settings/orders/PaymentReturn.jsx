@@ -7,6 +7,8 @@ import { WHATSAPP_CONTACT_LABEL, whatsappLink } from "../../../lib/whatsapp";
 import { isApiError } from "../../../lib/api";
 import { OfflineError } from "../../../lib/request";
 import { fetchPaymentState, startPayment } from "../../../lib/orders";
+import { settlePayingOrder } from "../../../lib/payingOrder";
+import { useStore } from "../../../context/StoreContext";
 
 // Back from Paystack. Paystack sends the customer to the order's page with
 // ?trxref=…&reference=… (today /orders/{code}, which App sends on to
@@ -79,6 +81,12 @@ const PaymentReturn = ({ code, onClose, onSettled }) => {
   useEffect(() => {
     settledRef.current = onSettled;
   }, [onSettled]);
+  // The bag is emptied here, once the order it sent to Paystack is paid.
+  const { clearCart } = useStore();
+  const clearCartRef = useRef(clearCart);
+  useEffect(() => {
+    clearCartRef.current = clearCart;
+  }, [clearCart]);
 
   useEffect(() => {
     let active = true;
@@ -92,6 +100,7 @@ const PaymentReturn = ({ code, onClose, onSettled }) => {
         if (!active) return;
         const next = outcomeOf(state);
         if (next !== "checking") {
+          settlePayingOrder(code, state, () => clearCartRef.current());
           setOutcome(next);
           settledRef.current?.();
           return;
