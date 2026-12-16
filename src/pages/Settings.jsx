@@ -165,6 +165,7 @@ const Settings = ({ route = SETTINGS_PATH }) => {
     reorderItems,
     loadDetail,
     showToast,
+    customerName: user?.name || "",
   });
   // Today's menu, for order thumbnails and reorder (lib/menu shares one
   // copy with the menu page).
