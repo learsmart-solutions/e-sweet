@@ -39,6 +39,9 @@ export const codeErrorMessage = (code, wrongTries = 1) => {
   }
   if (code === "CODE_LOCKED") return "Too many wrong tries. Send a new code.";
   if (code === "CODE_EXPIRED") return "This code has expired. Send a new code.";
+  // The reset token from a checked code: 10 minutes passed, or a newer code
+  // cancelled it.
+  if (code === "RESET_TOKEN_INVALID") return "Your reset timed out. Send a new code.";
   return "";
 };
 
