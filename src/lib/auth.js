@@ -32,9 +32,22 @@ export const googleSignIn = async (idToken) => (await post("/auth/google", { idT
 
 export const forgotPassword = (email) => post("/auth/forgot-password", { email });
 
+// Checks the emailed reset code by itself, so a wrong one shows on the code
+// screen. A right code is used up and swapped for { resetToken,
+// expiresInSeconds }: the token works once, for this email, for 10 minutes.
+// Errors: CODE_INVALID, CODE_EXPIRED, CODE_LOCKED.
+export const verifyResetCode = ({ email, code }) =>
+  post("/auth/verify-reset-code", { email, code });
+
 // Ends every session; the customer signs in again with the new password.
-export const resetPassword = ({ email, code, newPassword }) =>
-  post("/auth/reset-password", { email, code, newPassword });
+// Sends the resetToken from verifyResetCode, or the code itself (the
+// one-step reset, only until verify-reset-code is deployed). A token that
+// expired, was used or was cancelled by a newer code: RESET_TOKEN_INVALID.
+export const resetPassword = ({ email, resetToken, code, newPassword }) =>
+  post(
+    "/auth/reset-password",
+    resetToken ? { email, resetToken, newPassword } : { email, code, newPassword },
+  );
 
 export const logOut = () => apiRequest("/auth/logout", { method: "POST" });
 

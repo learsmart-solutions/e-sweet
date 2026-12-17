@@ -28,10 +28,11 @@ import {
   startSignIn,
   verifyEmail,
   verifyPhone,
+  verifyResetCode,
 } from "../../lib/auth";
 import { OfflineError } from "../../lib/request";
 import { maskEmail } from "../../lib/verification";
-import { peekPendingReferral } from "../../lib/referrals";
+import { REFERRALS_LIVE, peekPendingReferral } from "../../lib/referrals";
 import {
   getConfirmPasswordError,
   getEmailError,
@@ -101,6 +102,9 @@ const AuthFlow = ({
   const [problem, setProblem] = useState(null);
   // "offline" or "server" for the dark bar, or null.
   const [connection, setConnection] = useState(null);
+  // The password reset's proof for the new-password screen: the token from
+  // verify-reset-code, or (only while that route isn't deployed) the code.
+  const [resetToken, setResetToken] = useState("");
   const [resetCode, setResetCode] = useState("");
   const [resetCodeError, setResetCodeError] = useState("");
   const [signedUpNote, setSignedUpNote] = useState("");
@@ -379,6 +383,8 @@ const AuthFlow = ({
     const startReset = () =>
       run(async () => {
         await forgotPassword(email.trim());
+        setResetToken("");
+        setResetCode("");
         setResetCodeError("");
         go("forgotCode");
       });
@@ -480,10 +486,23 @@ const AuthFlow = ({
         initialError={resetCodeError}
         // Back here because the code failed: a new one can be sent at once.
         resendInitially={resetCodeError ? 0 : undefined}
-        // The API checks the reset code together with the new password, so
-        // the code is kept and checked on the next screen.
+        // The code is checked here, so a wrong one shows on this screen
+        // (CodeStep shows CODE_* errors). A right one is used up and swapped
+        // for a token that the next screen sends with the new password.
         onSubmit={async (code) => {
-          setResetCode(code);
+          try {
+            const { resetToken: token } = await verifyResetCode({ email: email.trim(), code });
+            setResetToken(token);
+            setResetCode("");
+          } catch (error) {
+            // TODO (API): until backend #40 is deployed, verify-reset-code
+            // is missing (NOT_FOUND; the route never answers that itself).
+            // Keep the code and let reset-password check it, as before.
+            // Remove this once #40 is live.
+            if (!isApiError(error, "NOT_FOUND")) throw error;
+            setResetToken("");
+            setResetCode(code);
+          }
           setResetCodeError("");
           go("newPassword");
         }}
@@ -504,14 +523,31 @@ const AuthFlow = ({
         onSave={(newPassword) =>
           run(
             async () => {
-              await resetPassword({ email: email.trim(), code: resetCode, newPassword });
+              await resetPassword({
+                email: email.trim(),
+                resetToken,
+                code: resetCode,
+                newPassword,
+              });
               // Every session ends on a reset; sign in with the new password.
               signIn(await logIn({ email: email.trim(), password: newPassword }));
               setPassword("");
               go("passwordChanged");
             },
             (error) => {
-              if (isApiError(error, "CODE_INVALID", "CODE_LOCKED", "CODE_EXPIRED")) {
+              // RESET_TOKEN_INVALID: the token timed out (10 minutes) or a
+              // newer code cancelled it. CODE_*: only on the one-step
+              // fallback. Either way, back to the code screen for a new one.
+              if (
+                isApiError(
+                  error,
+                  "RESET_TOKEN_INVALID",
+                  "CODE_INVALID",
+                  "CODE_LOCKED",
+                  "CODE_EXPIRED",
+                )
+              ) {
+                setResetToken("");
                 setResetCodeError(codeErrorMessage(error.code));
                 go("forgotCode");
                 return true;
@@ -648,11 +684,11 @@ const ProfileStep = ({ ids, titleRef, firstInputRef, onSaved, onUnexpected }) =>
   );
   const [lastName, setLastName] = useState(() => user?.lastName || user?.prefill?.lastName || "");
   const [phone, setPhone] = useState(user?.phone || "");
-  const [invite] = useState(() => peekPendingReferral());
+  const [invite] = useState(() => (REFERRALS_LIVE ? peekPendingReferral() : ""));
   const [referralCode, setReferralCode] = useState(invite);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
-  const askReferral = !user?.referralCodeSet;
+  const askReferral = REFERRALS_LIVE && !user?.referralCodeSet;
   const field = (name) => `${ids}-${name}`;
 
   const submit = async (event) => {

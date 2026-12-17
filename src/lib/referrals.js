@@ -11,6 +11,15 @@
 import { formatNaira } from "./money";
 import { simulateRequest } from "./request";
 
+// Referrals are switched off until the API gives the reward. The backend
+// stores who referred whom but has no coupons yet (checkout's discount is
+// always ₦0), and the codes made below are not the customer's real code, so
+// the server rejects them. While this is false, the Referral page leaves
+// Settings, invite links (/r/CODE) go straight to signup without a code, and
+// signup doesn't ask for one. Turn it on once GET /me/referral and coupons
+// exist and this file reads them from the API.
+export const REFERRALS_LIVE = false;
+
 // Confirmed 25 Nov 2026: ₦500 off, ₦3,000 minimum order.
 export const REFERRAL_REWARD = 500;
 export const FRIEND_MIN_ORDER = 3000;
