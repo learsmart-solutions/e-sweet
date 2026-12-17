@@ -31,7 +31,7 @@ import {
 } from "../../lib/auth";
 import { OfflineError } from "../../lib/request";
 import { maskEmail } from "../../lib/verification";
-import { peekPendingReferral } from "../../lib/referrals";
+import { REFERRALS_LIVE, peekPendingReferral } from "../../lib/referrals";
 import {
   getConfirmPasswordError,
   getEmailError,
@@ -648,11 +648,11 @@ const ProfileStep = ({ ids, titleRef, firstInputRef, onSaved, onUnexpected }) =>
   );
   const [lastName, setLastName] = useState(() => user?.lastName || user?.prefill?.lastName || "");
   const [phone, setPhone] = useState(user?.phone || "");
-  const [invite] = useState(() => peekPendingReferral());
+  const [invite] = useState(() => (REFERRALS_LIVE ? peekPendingReferral() : ""));
   const [referralCode, setReferralCode] = useState(invite);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
-  const askReferral = !user?.referralCodeSet;
+  const askReferral = REFERRALS_LIVE && !user?.referralCodeSet;
   const field = (name) => `${ids}-${name}`;
 
   const submit = async (event) => {
