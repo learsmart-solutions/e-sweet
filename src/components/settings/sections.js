@@ -25,10 +25,11 @@ import navUtensilsIcon from "../../assets/icons/settings/nav-utensils.svg";
 import navUtensilsActiveIcon from "../../assets/icons/settings/nav-utensils-active.svg";
 import navHelpIcon from "../../assets/icons/settings/nav-help.svg";
 import navHelpActiveIcon from "../../assets/icons/settings/nav-help-active.svg";
+import { REFERRALS_LIVE } from "../../lib/referrals";
 
 export const SETTINGS_PATH = "/settings";
 
-export const settingsGroups = [
+const allSettingsGroups = [
   {
     title: "Account",
     items: [
@@ -113,6 +114,14 @@ export const settingsGroups = [
     ],
   },
 ];
+
+// Referral is hidden while referrals are off (lib/referrals): its row,
+// its desktop nav link and its route all come from this list.
+const isShown = (item) => item.key !== "referral" || REFERRALS_LIVE;
+
+export const settingsGroups = allSettingsGroups
+  .map((group) => ({ ...group, items: group.items.filter(isShown) }))
+  .filter((group) => group.items.length > 0);
 
 export const settingsItems = settingsGroups.flatMap((group) => group.items);
 

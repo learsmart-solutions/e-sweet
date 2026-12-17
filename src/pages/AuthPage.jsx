@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import BrandLogo from "../components/BrandLogo";
 import { Link, navigate } from "../lib/router";
 import { useStore } from "../context/StoreContext";
-import { peekPendingReferral } from "../lib/referrals";
+import { REFERRALS_LIVE, peekPendingReferral } from "../lib/referrals";
 import AuthFlow from "../components/auth/AuthFlow";
 import { firstStepFor } from "../components/auth/authUi";
 import jollofImg from "../assets/menu/smoky-jollof.png";
@@ -36,7 +36,7 @@ const AuthPage = ({ mode = "login" }) => {
   const other = SWITCH[mode] ?? SWITCH.login;
   const { user, sessionChecked } = useStore();
   const [step, setStep] = useState(() => firstStepFor(user));
-  const [invited] = useState(() => Boolean(peekPendingReferral()));
+  const [invited] = useState(() => REFERRALS_LIVE && Boolean(peekPendingReferral()));
 
   return (
     <div className="grid min-h-svh bg-cream lg:grid-cols-[46%_54%]">
