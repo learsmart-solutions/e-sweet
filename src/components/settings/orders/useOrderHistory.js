@@ -6,6 +6,7 @@ import { currentMenu, loadMenu } from "../../../lib/menu";
 import { startPayment, toOrder } from "../../../lib/orders";
 import useMediaQuery from "../../../hooks/useMediaQuery";
 import { DESKTOP_QUERY } from "../settingsStyles";
+import { toReceipt } from "./receipt/receiptData";
 import {
   buildReceiptText,
   canPayOrder,
@@ -30,6 +31,7 @@ const useOrderHistory = ({
   reorderItems,
   loadDetail,
   showToast,
+  customerName = "",
 }) => {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [reportOrder, setReportOrder] = useState(null);
@@ -125,26 +127,21 @@ const useOrderHistory = ({
     [loadDetail, showToast],
   );
 
+  // Saves the order's receipt as a PDF, drawn as the admin's digital
+  // receipt (receipt/Receipt.jsx).
   const handleDownload = useCallback(
     async (order) => {
       const full = await withItems(order);
       if (!full) return;
-      const blob = new Blob([buildReceiptText(full)], {
-        type: "text/plain;charset=utf-8",
-      });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `esweet-order-${order.id}.txt`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      // Safari and Firefox can cancel the download if the object URL is
-      // revoked before they have read it.
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast("Receipt downloaded", "success");
+      try {
+        const { downloadReceiptPdf } = await import("./receipt/receiptPdf");
+        await downloadReceiptPdf(toReceipt(full, { customerName }));
+        showToast("Receipt downloaded", "success");
+      } catch {
+        showToast("We couldn't make the receipt. Try again.", "error");
+      }
     },
-    [withItems, showToast],
+    [withItems, showToast, customerName],
   );
 
   const handleShare = useCallback(
