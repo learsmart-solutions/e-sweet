@@ -8,8 +8,9 @@
 import { apiRequest, isApiError } from "./api";
 
 // What the API takes for a bag: { fulfilmentType, items: [{ menuItemId,
-// quantity }] }. Quantities are 1–50 per item and at most 30 different
-// items (the API refuses more with VALIDATION_ERROR).
+// quantity, optionIds?, note? }] }. Quantities are 1–50 per item and at most
+// 30 lines (the API refuses more with VALIDATION_ERROR). Plates (lib/plates)
+// are lines of their own, after the plain dishes.
 export const MAX_ITEM_QUANTITY = 50;
 export const MAX_BAG_LINES = 30;
 
@@ -31,12 +32,13 @@ export const fetchQuote = ({ fulfilmentType, items }, { signal } = {}) =>
   });
 
 /**
- * The menu item id an ITEM_UNAVAILABLE error points at. The API names the
- * line by its position (`items.2.menuItemId`), so it's looked up in the
- * lines that were sent.
+ * The bag line a quote or order error points at, by its position in the
+ * lines sent: ITEM_UNAVAILABLE on `items.<i>.menuItemId` (the dish is sold
+ * out) or `items.<i>.optionIds` (a pick is), and OPTIONS_INVALID on
+ * `items.<i>.optionIds` (picks that break a group's rules). Null otherwise.
  */
-export const unavailableItemId = (error, items) => {
-  if (!isApiError(error, "ITEM_UNAVAILABLE")) return null;
-  const match = /^items\.(\d+)\.menuItemId$/.exec(error.field || "");
-  return match ? (items[Number(match[1])]?.menuItemId ?? null) : null;
+export const problemLineIndex = (error) => {
+  if (!isApiError(error, "ITEM_UNAVAILABLE", "OPTIONS_INVALID")) return null;
+  const match = /^items\.(\d+)\.(menuItemId|optionIds)$/.exec(error.field || "");
+  return match ? Number(match[1]) : null;
 };

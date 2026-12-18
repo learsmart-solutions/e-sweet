@@ -88,8 +88,21 @@ export const getOrderTotal = (order) => Number(order.total || 0);
 const itemCountText = (order) =>
   `${order.itemCount ?? 0} ${order.itemCount === 1 ? "item" : "items"}`;
 
+// Two plates of the same dish (each with its own picks) are two lines;
+// titles and summaries count them together: "Party jollof rice ×2".
+const groupedItems = (items) => {
+  const groups = new Map();
+  items.forEach((item) => {
+    const id = item.menuItemId || item.name;
+    const group = groups.get(id);
+    if (group) group.qty += Number(item.qty || 0);
+    else groups.set(id, { ...item, qty: Number(item.qty || 0) });
+  });
+  return [...groups.values()];
+};
+
 export const getOrderShortTitle = (order) => {
-  const items = order.items;
+  const items = order.items && groupedItems(order.items);
   // Only the summary so far: say how many items until the names load.
   if (!items) return itemCountText(order);
   if (items.length === 0) return "Order";
@@ -103,7 +116,7 @@ export const getOrderShortTitle = (order) => {
 
 export const getActiveSummary = (order) =>
   order.items
-    ? order.items
+    ? groupedItems(order.items)
         .map((item) =>
           Number(item.qty) > 1 ? `${item.name} ×${item.qty}` : item.name,
         )
@@ -261,22 +274,27 @@ export const getUnavailableItems = (order) =>
     .map((item) => ({ item, reason: getItemAvailability(item) }))
     .filter(({ reason }) => reason !== "available");
 
-// The bag entries for a reorder, under today's menu ids.
+// The bag entries for a reorder, under today's menu ids. Plates keep their
+// picks and note; the bag drops picks today's menu no longer offers and
+// asks again for any required one left missing.
 export const getReorderEntries = (order) =>
   getAvailableItems(order).map((item) => ({
     id: findCurrentMenuItem(item).id,
     qty: item.qty,
+    plate: item.plate ?? null,
   }));
 
 // ---- Receipt ----------------------------------------------------------------
 
 export const buildReceiptText = (order) => {
-  const itemLines = (order.items ?? []).map(
-    (item) =>
-      `${item.qty} × ${item.name} — ${formatNaira(
-        Number(item.unitPrice || 0) * Number(item.qty || 0),
-      )}`,
-  );
+  // A plate's picks and note go on the lines under it.
+  const itemLines = (order.items ?? []).flatMap((item) => [
+    `${item.qty} × ${item.name} — ${formatNaira(
+      Number(item.unitPrice || 0) * Number(item.qty || 0),
+    )}`,
+    ...(item.customisation ? [`   ${item.customisation}`] : []),
+    ...(item.note ? [`   Note: ${item.note}`] : []),
+  ]);
 
   return [
     `e'sweet — Order #${order.id}`,

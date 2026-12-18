@@ -67,6 +67,9 @@ export const toReceipt = (order, { customerName = "" } = {}) => {
       qty: Number(item.qty || 0),
       unitPrice: Number(item.unitPrice || 0),
       lineTotal: Number(item.unitPrice || 0) * Number(item.qty || 0),
+      // The plate's picks and note, under the name.
+      customisation: item.customisation || "",
+      note: item.note || "",
       image: getItemImage(item),
     })),
     subtotal: Number(order.subtotal || 0),
