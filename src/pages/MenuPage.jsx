@@ -1,7 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence } from "framer-motion";
 import MenuNav from "../components/menu/MenuNav";
 import MenuCard, { MenuCardSkeleton } from "../components/menu/MenuCard";
 import BagDrawer from "../components/menu/BagDrawer";
+import PlateDialog from "../components/menu/PlateDialog";
+import { emptyPlate, hasOptions, needsPicks } from "../lib/plates";
 import AuthModal from "../components/auth/AuthModal";
 import BrandLogo from "../components/BrandLogo";
 import { Link, navigate } from "../lib/router";
@@ -78,12 +81,58 @@ const MenuPage = ({
   bagStep = "order",
   authMode = null,
 }) => {
-  const { cart, addItem, removeItem } = useStore();
+  const {
+    cart,
+    addItem,
+    removeItem,
+    clearItem,
+    plateEntries,
+    savePlates,
+    removeDishPlates,
+  } = useStore();
   // The live menu and store state (GET /menu, GET /store), asked again
   // each time this page opens so sold-out items and "closed" are current.
   const menu = useMenu({ refresh: true });
   const storeState = describeStore(menu.store);
   const deliveryFeeKobo = menu.store?.deliveryFeeKobo;
+  // The open plate options: { dishId, startAt, existing, initialPlates,
+  // fromPlain }. From a menu card it opens on a new plate after the dish's
+  // plates already in the bag; from the bag, on the plate being edited.
+  // `fromPlain` turns the dish's plain portions in the bag (saved before it
+  // had a required pick) into plates.
+  const [plateEdit, setPlateEdit] = useState(null);
+  const dishPlates = (dishId) =>
+    plateEntries.filter((plate) => plate.dishId === dishId);
+
+  const openPlates = (dishId) => {
+    const existing = dishPlates(dishId);
+    const plain = cart[dishId] || 0;
+    const fromPlain = plain > 0 && needsPicks(menu.items.find((item) => item.id === dishId));
+    const fresh = Array.from({ length: fromPlain ? plain : 1 }, emptyPlate);
+    setPlateEdit({
+      dishId,
+      startAt: existing.length,
+      existing: false,
+      initialPlates: [...existing, ...fresh],
+      fromPlain,
+    });
+  };
+
+  const editPlate = (key) => {
+    const existing = dishPlates(plateEntries.find((plate) => plate.key === key)?.dishId);
+    const startAt = existing.findIndex((plate) => plate.key === key);
+    if (startAt === -1) return;
+    setPlateEdit({
+      dishId: existing[0].dishId,
+      startAt,
+      existing: true,
+      initialPlates: existing,
+      fromPlain: false,
+    });
+  };
+
+  // Stable, so the dialog's focus trap doesn't restart on every render.
+  const closePlateDialog = useCallback(() => setPlateEdit(null), []);
   // Category filters in the API's order; empty categories aren't offered.
   const categories = useMemo(
     () => [
@@ -97,6 +146,9 @@ const MenuPage = ({
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
   const overlayOpen = bagOpen || Boolean(authMode);
+  const editingDish = plateEdit
+    ? menu.items.find((item) => item.id === plateEdit.dishId && hasOptions(item))
+    : null;
 
   const filteredItems = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -282,6 +334,9 @@ const MenuPage = ({
                     quantity={cart[item.id] || 0}
                     onAdd={addItem}
                     onRemove={removeItem}
+                    onChoose={hasOptions(item) ? openPlates : undefined}
+                    required={needsPicks(item)}
+                    plateCount={dishPlates(item.id).length}
                   />
                 ))}
               </div>
@@ -308,7 +363,35 @@ const MenuPage = ({
         <MenuFooter />
       </div>
 
-      <BagDrawer open={bagOpen} step={bagStep} onClose={closeBag} />
+      <BagDrawer
+        open={bagOpen}
+        step={bagStep}
+        onClose={closeBag}
+        onEditPlate={editPlate}
+        onChoosePlates={openPlates}
+        plateDialogOpen={Boolean(editingDish)}
+      />
+      <AnimatePresence>
+        {editingDish && (
+          <PlateDialog
+            key={`${editingDish.id}-${plateEdit.startAt}-${plateEdit.existing}`}
+            dish={editingDish}
+            initialPlates={plateEdit.initialPlates}
+            startAt={plateEdit.startAt}
+            editingExisting={plateEdit.existing}
+            onSave={(next) => {
+              savePlates(editingDish.id, next);
+              if (plateEdit.fromPlain) clearItem(editingDish.id);
+              setPlateEdit(null);
+            }}
+            onRemoveDish={() => {
+              removeDishPlates(editingDish.id);
+              setPlateEdit(null);
+            }}
+            onClose={closePlateDialog}
+          />
+        )}
+      </AnimatePresence>
       {authMode && (
         <AuthModal
           onClose={() => navigate("/menu", { scroll: false })}

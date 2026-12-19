@@ -118,6 +118,11 @@ const OrderDetailCard = ({
                   {item.customisation}
                 </p>
               )}
+              {item.note && (
+                <p className="mt-0.5 text-[12px] italic leading-relaxed text-muted">
+                  “{item.note}”
+                </p>
+              )}
             </div>
             <div className="shrink-0 text-right">
               <p className="text-[12px] text-muted">×{item.qty}</p>

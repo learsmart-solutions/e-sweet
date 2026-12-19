@@ -15,13 +15,21 @@ import {
 } from "../lib/referrals";
 import { fetchMe, logOut, toUser, updateMe } from "../lib/auth";
 import { isApiError } from "../lib/api";
-import { loadMenu, useMenu } from "../lib/menu";
+import { currentMenu, findMenuItem, loadMenu, useMenu } from "../lib/menu";
 import {
   bagLines,
   fetchQuote,
   MAX_ITEM_QUANTITY,
-  unavailableItemId,
+  problemLineIndex,
 } from "../lib/checkout";
+import {
+  cleanPlates,
+  newPlateKey,
+  plateLine,
+  platePriceKobo,
+  plateProblem,
+  plateSummary,
+} from "../lib/plates";
 import { nairaFromKobo } from "../lib/money";
 import { fetchPaymentState } from "../lib/orders";
 import {
@@ -47,6 +55,10 @@ const LEGACY_ACCOUNT_KEY = "esweet-account";
 const PHOTOS_KEY = "esweet-photos";
 // The bag: { [menuItemId]: quantity }, keyed by the API's menu item ids.
 const CART_KEY = "esweet-cart";
+// Plates (a dish with its picks, lib/plates), one bag line each:
+// [{ key, dishId, optionIds, note }]. Apart from CART_KEY, which counts
+// dishes without picks.
+const PLATES_KEY = "esweet-cart-plates";
 const ADDRESSES_KEY = "esweet-addresses";
 const NOTIFICATIONS_KEY = "esweet-notifications";
 
@@ -108,6 +120,23 @@ const readCart = () => {
   );
 };
 
+// Saved plates, before the menu has loaded: only the shape is checked here
+// (cleanPlates checks them against the menu once it's in).
+const readPlates = () => {
+  const stored = readJson(PLATES_KEY, []);
+  if (!Array.isArray(stored)) return [];
+  return stored
+    .filter((plate) => plate && UUID.test(plate.dishId))
+    .map((plate) => ({
+      key: typeof plate.key === "string" && plate.key ? plate.key : newPlateKey(),
+      dishId: plate.dishId,
+      optionIds: Array.isArray(plate.optionIds)
+        ? plate.optionIds.filter((id) => UUID.test(id))
+        : [],
+      note: typeof plate.note === "string" ? plate.note : "",
+    }));
+};
+
 // How long the bag waits after the last + or − before asking for a price,
 // so tapping + five times sends one quote, not five.
 const QUOTE_DELAY_MS = 300;
@@ -118,6 +147,7 @@ export const StoreProvider = ({ children }) => {
   // from "not checked yet".
   const [sessionChecked, setSessionChecked] = useState(false);
   const [cart, setCart] = useState(readCart);
+  const [plates, setPlates] = useState(readPlates);
   // Pickup or delivery. Lives here, not in checkout, because the quote (and
   // so the bag's total in the nav) depends on it.
   const [fulfilment, setFulfilment] = useState("delivery");
@@ -296,11 +326,36 @@ export const StoreProvider = ({ children }) => {
   // Quantities are set, not added, so tapping Reorder again (or reordering
   // while those items are still in the bag) never doubles them. Items
   // already in the bag at a higher quantity are left as they are.
+  // Plates (items ordered with picks or a note) come back as plates with the
+  // same picks, one per portion. A dish's plates are replaced only when the
+  // bag has fewer of them than the order, for the same no-doubling reason.
   const reorderItems = (items) => {
     const wanted = {};
-    items.forEach(({ id, qty }) => {
+    const wantedPlates = {};
+    items.forEach(({ id, qty, plate }) => {
       if (!id) return;
-      wanted[id] = (wanted[id] || 0) + Math.max(1, Number(qty) || 1);
+      const count = Math.max(1, Number(qty) || 1);
+      // A dish that no longer has options comes back plain.
+      if (plate && findMenuItem(currentMenu().items, id)?.optionGroups?.length) {
+        const copies = Array.from({ length: count }, () => ({
+          key: newPlateKey(),
+          dishId: id,
+          optionIds: [...(plate.optionIds ?? [])],
+          note: plate.note ?? "",
+        }));
+        wantedPlates[id] = [...(wantedPlates[id] ?? []), ...copies];
+        return;
+      }
+      wanted[id] = (wanted[id] || 0) + count;
+    });
+    setPlates((current) => {
+      let next = current;
+      Object.entries(wantedPlates).forEach(([dishId, list]) => {
+        const have = next.filter((plate) => plate.dishId === dishId).length;
+        if (have >= list.length) return;
+        next = [...next.filter((plate) => plate.dishId !== dishId), ...list];
+      });
+      return next;
     });
     setCart((current) => {
       const next = { ...current };
@@ -308,6 +363,14 @@ export const StoreProvider = ({ children }) => {
         next[id] = Math.min(MAX_ITEM_QUANTITY, Math.max(next[id] || 0, qty));
       });
       return next;
+    });
+  };
+
+  // Takes every plain portion of a dish out of the bag (its plates stay).
+  const clearItem = (id) => {
+    setCart((current) => {
+      const { [id]: _removed, ...rest } = current;
+      return rest;
     });
   };
 
@@ -321,8 +384,32 @@ export const StoreProvider = ({ children }) => {
     });
   };
 
+  // The plate options hand back every plate of the dish; they replace the
+  // dish's old plates where the first of them sat in the bag.
+  const savePlates = (dishId, nextPlates) => {
+    setPlates((current) => {
+      const index = current.findIndex((plate) => plate.dishId === dishId);
+      const rest = current.filter((plate) => plate.dishId !== dishId);
+      const fresh = nextPlates.map((plate) => ({
+        key: plate.key ?? newPlateKey(),
+        dishId,
+        optionIds: [...plate.optionIds],
+        note: plate.note ?? "",
+      }));
+      const at = index === -1 ? rest.length : index;
+      return [...rest.slice(0, at), ...fresh, ...rest.slice(at)];
+    });
+  };
+
+  const removePlate = (key) =>
+    setPlates((current) => current.filter((plate) => plate.key !== key));
+
+  const removeDishPlates = (dishId) =>
+    setPlates((current) => current.filter((plate) => plate.dishId !== dishId));
+
   const clearCart = () => {
     setCart({});
+    setPlates([]);
     setKitchenNote(null);
   };
 
@@ -339,6 +426,7 @@ export const StoreProvider = ({ children }) => {
       .then((state) =>
         settlePayingOrder(code, state, () => {
           setCart({});
+          setPlates([]);
           setKitchenNote(null);
         }),
       )
@@ -454,12 +542,38 @@ export const StoreProvider = ({ children }) => {
     [menu.items, cart],
   );
 
+  // The plates in the bag, checked against today's menu (dishes gone or
+  // without options any more are left out, and picks it no longer offers),
+  // each with its dish, the menu's price, its "Turkey · Dodo" line and what
+  // is wrong with it today, if anything.
+  const menuDishById = useMemo(
+    () => Object.fromEntries(menu.items.map((item) => [item.id, item])),
+    [menu.items],
+  );
+  const plateEntries = useMemo(
+    () =>
+      menuReady
+        ? cleanPlates(plates, menuDishById).map((plate) => {
+            const dish = menuDishById[plate.dishId];
+            return {
+              ...plate,
+              dish,
+              priceKobo: platePriceKobo(dish, plate),
+              summary: plateSummary(dish, plate),
+              problem: dish.soldOut ? null : plateProblem(dish, plate),
+            };
+          })
+        : [],
+    [menuReady, plates, menuDishById],
+  );
+
   // Until the menu has loaded, every saved quantity counts.
   const cartCount = useMemo(
     () =>
       (menuReady ? cartEntries.map((item) => item.quantity) : Object.values(cart))
-        .reduce((total, quantity) => total + quantity, 0),
-    [menuReady, cartEntries, cart],
+        .reduce((total, quantity) => total + quantity, 0) +
+      (menuReady ? plateEntries.length : plates.length),
+    [menuReady, cartEntries, cart, plateEntries, plates],
   );
 
   // Saved for the next visit; once the menu has loaded, without the items
@@ -473,13 +587,30 @@ export const StoreProvider = ({ children }) => {
     );
   }, [menuReady, cartEntries, cart]);
 
+  useEffect(() => {
+    writeJson(
+      PLATES_KEY,
+      (menuReady ? plateEntries : plates).map(({ key, dishId, optionIds, note }) => ({
+        key,
+        dishId,
+        optionIds,
+        note,
+      })),
+    );
+  }, [menuReady, plateEntries, plates]);
+
   // ---- The server's price for the bag (POST /checkout/quote) ----
   //
   // Asked again whenever the bag or pickup/delivery changes. `key` names the
   // bag a quote was for, so a quote for an older bag is never taken for the
   // current one: until the new answer arrives the old numbers are only
   // `shown` (dimmed), never `data`.
-  const lines = useMemo(() => bagLines(cartEntries), [cartEntries]);
+  // Plain dishes first, then one line per plate: the bag lists them in the
+  // same order, so line i of the quote is entry i of the bag.
+  const lines = useMemo(
+    () => [...bagLines(cartEntries), ...plateEntries.map(plateLine)],
+    [cartEntries, plateEntries],
+  );
   const quoteKey = lines.length
     ? JSON.stringify({ fulfilmentType: fulfilment, items: lines })
     : null;
@@ -511,9 +642,12 @@ export const StoreProvider = ({ children }) => {
             error,
             lastData: previous.lastData,
           }));
-          // A sold-out item or a closed store means the menu we hold is out
-          // of date: fetch it again so the cards say so too.
-          if (isApiError(error, "ITEM_UNAVAILABLE", "STORE_CLOSED")) loadMenu();
+          // A sold-out item or pick, picks that no longer fit the dish's
+          // rules, or a closed store mean the menu we hold is out of date:
+          // fetch it again so the cards and plates say so too.
+          if (isApiError(error, "ITEM_UNAVAILABLE", "OPTIONS_INVALID", "STORE_CLOSED")) {
+            loadMenu();
+          }
         },
       );
     }, QUOTE_DELAY_MS);
@@ -533,10 +667,9 @@ export const StoreProvider = ({ children }) => {
     shown: quoteCurrent ? quoteState.data : quoteState.lastData,
     loading: Boolean(quoteKey) && !quoteCurrent,
     error: quoteCurrent ? quoteState.error : null,
-    // The bag item an ITEM_UNAVAILABLE answer points at.
-    unavailableId: quoteCurrent
-      ? unavailableItemId(quoteState.error, lines)
-      : null,
+    // The bag line (by position in `lines`) an ITEM_UNAVAILABLE or
+    // OPTIONS_INVALID answer points at.
+    problemLine: quoteCurrent ? problemLineIndex(quoteState.error) : null,
     lines,
     retry: retryQuote,
   };
@@ -551,6 +684,12 @@ export const StoreProvider = ({ children }) => {
     user,
     cart,
     cartEntries,
+    plates,
+    plateEntries,
+    savePlates,
+    removePlate,
+    removeDishPlates,
+    clearItem,
     cartCount,
     fulfilment,
     setFulfilment,
