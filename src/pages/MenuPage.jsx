@@ -9,7 +9,13 @@ import AuthModal from "../components/auth/AuthModal";
 import BrandLogo from "../components/BrandLogo";
 import { Link, navigate } from "../lib/router";
 import { useStore } from "../context/StoreContext";
-import { describeStore, useMenu } from "../lib/menu";
+import {
+  browsableItems,
+  describeStore,
+  isSidesCategory,
+  sidesOnPlatesOnly,
+  useMenu,
+} from "../lib/menu";
 import { formatKobo } from "../lib/money";
 import containerImg from "../assets/layers/container.png";
 
@@ -133,15 +139,18 @@ const MenuPage = ({
 
   // Stable, so the dialog's focus trap doesn't restart on every render.
   const closePlateDialog = useCallback(() => setPlateEdit(null), []);
-  // Category filters in the API's order; empty categories aren't offered.
+  // Category filters in the API's order; empty categories aren't offered,
+  // nor Sides once they're picked from a dish's "Add sides" (lib/menu).
+  const hideSides = sidesOnPlatesOnly(menu.items);
   const categories = useMemo(
     () => [
       "All",
       ...menu.categories
         .filter((group) => group.items.length > 0)
+        .filter((group) => !(hideSides && isSidesCategory(group.name)))
         .map((group) => group.name),
     ],
-    [menu.categories],
+    [menu.categories, hideSides],
   );
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
@@ -152,7 +161,7 @@ const MenuPage = ({
 
   const filteredItems = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return menu.items.filter((item) => {
+    return browsableItems(menu.items).filter((item) => {
       const matchesQuery =
         !query ||
         `${item.name} ${item.description} ${item.category}`

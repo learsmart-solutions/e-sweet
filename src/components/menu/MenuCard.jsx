@@ -6,7 +6,7 @@ import { formatNaira } from "../../context/StoreContext";
 // customers can see it's on the menu but not available today.
 //
 // Dishes with option groups (lib/plates) open the plate options through
-// `onChoose`: from an "Add side" link when the picks are optional, and from
+// `onChoose`: from an "Add sides" link when the picks are optional, and from
 // the Add button itself when one is required (a protein), since the bag
 // can't take that dish bare. `plateCount` is how many of its plates are in
 // the bag.
@@ -84,11 +84,11 @@ const MenuCard = ({ item, quantity, onAdd, onRemove, onChoose, required = false,
                 type="button"
                 onClick={choose}
                 aria-haspopup="dialog"
-                aria-label={`Add side to ${item.name}`}
+                aria-label={`Add sides to ${item.name}`}
                 className="inline-flex min-h-8 items-center gap-1 rounded-full text-[12px] font-bold text-tomato underline decoration-tomato/40 underline-offset-[3px] transition-colors hover:decoration-tomato focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato"
               >
                 <span aria-hidden="true">+</span>
-                Add side
+                Add sides
               </button>
             )}
             {plateCount > 0 && (

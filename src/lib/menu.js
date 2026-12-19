@@ -160,6 +160,22 @@ export const useMenu = ({ refresh = false } = {}) => {
 
 export const findMenuItem = (items, id) => items.find((item) => item.id === id) ?? null;
 
+// Sides (fried plantain, moin moin, coleslaw…) go on a plate: customers pick
+// them from a dish's "Add sides" (lib/plates), not from the menu on their
+// own. So the menu page and the landing rail leave the Sides category out,
+// once some dish offers plate options. Until then (no options set up in the
+// admin yet) Sides stay listed, so they can still be ordered. The bag,
+// checkout and reorder still know them: an old bag or order keeps working.
+const SIDES_CATEGORY = /^sides?$/i;
+export const isSidesCategory = (name) => SIDES_CATEGORY.test((name ?? "").trim());
+
+export const sidesOnPlatesOnly = (items) =>
+  items.some((item) => item.optionGroups?.length > 0);
+
+/** The dishes the menu lists, without the Sides category once plates offer them. */
+export const browsableItems = (items) =>
+  sidesOnPlatesOnly(items) ? items.filter((item) => !isSidesCategory(item.category)) : items;
+
 // ---- Store state ------------------------------------------------------------
 
 // "21:00" → "9pm", "10:30" → "10:30am". 24:00 is midnight.
