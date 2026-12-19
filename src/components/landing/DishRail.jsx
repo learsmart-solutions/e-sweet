@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { dishes } from "../../data/menu";
-import { useMenu } from "../../lib/menu";
+import { browsableItems, useMenu } from "../../lib/menu";
 import { formatNaira } from "../../lib/money";
 import { Link } from "../../lib/router";
 import { useStore } from "../../context/StoreContext";
@@ -65,7 +65,8 @@ const DishRail = () => {
 
   const railDishes = useMemo(() => {
     if (menu.status !== "ready") return fallbackDishes;
-    const live = liveRailDishes(menu.items);
+    // Sides aren't sold on their own once plates offer them (lib/menu).
+    const live = liveRailDishes(browsableItems(menu.items));
     return live.length > 0 ? live : fallbackDishes;
   }, [menu.status, menu.items]);
 
