@@ -43,8 +43,9 @@ export const ADDRESS = {
 };
 
 // Browser tab titles for each route. Pages not listed use DEFAULT_TITLE.
-// Only the landing page and the menu are public pages worth indexing; the
-// rest are personal or flow steps and are kept out of the sitemap.
+// The landing page, the menu and the legal pages are public pages worth
+// indexing; the rest are personal or flow steps and are kept out of the
+// sitemap.
 const withBrand = (title) => `${title} · ${SITE_NAME}`;
 
 export const ROUTE_TITLES = {
@@ -63,6 +64,13 @@ export const ROUTE_TITLES = {
   "/settings/notifications": withBrand("Notifications"),
   "/settings/referral": withBrand("Referral"),
   "/settings/help": withBrand("Help and support"),
+  "/legal/terms": withBrand("Terms of Use"),
+  "/legal/privacy": withBrand("Privacy Policy"),
+  "/legal/refunds": withBrand("Refund and Cancellation Policy"),
+  "/legal/delivery": withBrand("Delivery and Pickup Policy"),
+  "/legal/allergens": withBrand("Allergen and Food Safety Notice"),
+  "/legal/cookies": withBrand("Cookie Policy"),
+  "/legal/promotions": withBrand("Catering, Promotions and Referral Terms"),
 };
 
 export const titleForRoute = (route) => {
@@ -74,5 +82,16 @@ export const titleForRoute = (route) => {
   return DEFAULT_TITLE;
 };
 
-// Public pages for sitemap.xml.
-export const SITEMAP_ROUTES = ["/", "/menu"];
+// Public pages for sitemap.xml: the landing page, the menu and the legal
+// and policy pages.
+export const SITEMAP_ROUTES = [
+  "/",
+  "/menu",
+  "/legal/terms",
+  "/legal/privacy",
+  "/legal/refunds",
+  "/legal/delivery",
+  "/legal/allergens",
+  "/legal/cookies",
+  "/legal/promotions",
+];

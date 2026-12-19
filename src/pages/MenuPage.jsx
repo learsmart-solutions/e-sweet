@@ -45,9 +45,20 @@ const MenuFooter = () => (
       <Link to="/" className="flex items-center" aria-label="e'sweet home">
         <BrandLogo className="h-[24px] w-auto" />
       </Link>
-      <p className="text-[12px] text-cream/50">
-        20A, Idiroko Road Sango Ota, Ogun State.
-      </p>
+      <div className="flex flex-col gap-1.5 text-[12px] text-cream/50 sm:items-end">
+        <p>20A, Idiroko Road Sango Ota, Ogun State.</p>
+        <p className="flex gap-4 font-semibold">
+          <Link to="/legal/terms" className="transition-colors hover:text-cream">
+            Terms of Use
+          </Link>
+          <Link to="/legal/privacy" className="transition-colors hover:text-cream">
+            Privacy Policy
+          </Link>
+          <Link to="/legal/refunds" className="transition-colors hover:text-cream">
+            Refunds
+          </Link>
+        </p>
+      </div>
     </div>
   </footer>
 );

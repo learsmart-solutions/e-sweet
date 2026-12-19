@@ -6,6 +6,8 @@ import {
   whatsappLink,
 } from "../../lib/whatsapp";
 import { SOCIAL_LINKS } from "../../lib/site";
+import { Link } from "../../lib/router";
+import { LEGAL_COMPANY, LEGAL_PAGES, legalPath } from "../../data/legal";
 
 const InstagramIcon = () => (
   <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" aria-hidden="true">
@@ -131,8 +133,24 @@ const Footer = () => (
         </div>
       </div>
 
-      <p className="mt-6 text-[11.5px] text-cream/40 sm:text-[12.5px]">
-        © 2026 e&apos;sweet Container Kitchen. Cooked with love in Ota.
+      <nav
+        aria-label="Legal and policies"
+        className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-[12px] font-semibold text-cream/55"
+      >
+        {LEGAL_PAGES.map((page) => (
+          <Link
+            key={page.slug}
+            to={legalPath(page.slug)}
+            className="transition-colors hover:text-cream"
+          >
+            {page.title}
+          </Link>
+        ))}
+      </nav>
+
+      <p className="mt-4 text-[11.5px] text-cream/40 sm:text-[12.5px]">
+        © 2026 e&apos;sweet Container Kitchen, a trading name of {LEGAL_COMPANY}.
+        Cooked with love in Ota.
       </p>
     </div>
   </footer>

@@ -8,6 +8,7 @@ import HomePage from "./pages/HomePage";
 import MenuPage from "./pages/MenuPage";
 import AuthPage from "./pages/AuthPage";
 import Settings from "./pages/Settings";
+import LegalPage from "./pages/LegalPage";
 import WhatsAppFab from "./components/WhatsAppFab";
 import Snowfall from "./components/snow/Snowfall";
 
@@ -32,6 +33,9 @@ const PINNED_BAR_ROUTES = new Set([
 
 const isSettingsRoute = (route) =>
   route === "/settings" || route.startsWith("/settings/");
+
+// The legal and policy pages (/legal/terms, /legal/privacy, …).
+const isLegalRoute = (route) => route === "/legal" || route.startsWith("/legal/");
 
 // A friend's invite link, /r/CODE. New visitors keep the code for signup
 // and go there; someone already signed in has an account, so the invite
@@ -70,6 +74,7 @@ const OrderReturnRedirect = ({ code }) => {
 const App = () => {
   const route = useRoute();
   const settingsRoute = isSettingsRoute(route);
+  const legalRoute = isLegalRoute(route);
   const inviteCode = route.startsWith("/r/") ? route.slice(3) : null;
   const orderReturnCode = route.startsWith("/orders/")
     ? route.slice("/orders/".length)
@@ -78,6 +83,7 @@ const App = () => {
     route === "/" ||
     (!knownRoutes.has(route) &&
       !settingsRoute &&
+      !legalRoute &&
       inviteCode === null &&
       orderReturnCode === null);
   useRouteMeta(route, homeRoute);
@@ -108,6 +114,7 @@ const App = () => {
       {route === "/signup" && <AuthPage mode="signup" />}
       {route === "/login" && <AuthPage mode="login" />}
       {settingsRoute && <Settings route={route} />}
+      {legalRoute && <LegalPage route={route} />}
       {homeRoute && <HomePage />}
       <Snowfall />
       {!homeRoute && orderReturnCode === null && (
