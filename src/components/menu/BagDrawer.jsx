@@ -10,6 +10,7 @@ import { isApiError, ServerUnavailableError } from "../../lib/api";
 import { OfflineError } from "../../lib/request";
 import { loadMenu } from "../../lib/menu";
 import { formatKobo } from "../../lib/money";
+import { needsPicks, plateProblem, emptyPlate } from "../../lib/plates";
 import { CHECKOUT_ATTEMPT_KEY, rememberPayingOrder } from "../../lib/payingOrder";
 import {
   newIdempotencyKey,
@@ -266,7 +267,7 @@ const quoteProblem = (error) => {
   if (connection) {
     return { message: `We couldn't price your bag. ${connection}`, retry: true };
   }
-  if (isApiError(error, "STORE_CLOSED", "ITEM_UNAVAILABLE")) {
+  if (isApiError(error, "STORE_CLOSED", "ITEM_UNAVAILABLE", "OPTIONS_INVALID")) {
     return { message: error.message, retry: false };
   }
   if (isApiError(error, "VALIDATION_ERROR")) {
@@ -288,11 +289,23 @@ const savedAddressText = (address) =>
 const errorBoxClass =
   "mt-3 rounded-xl bg-tomato/[0.07] px-3.5 py-2.5 text-[12px] font-semibold leading-[1.45] text-tomato";
 
-const BagDrawer = ({ open, step = "order", onClose }) => {
+// `onEditPlate(key)` opens the plate options on a plate in the bag, and
+// `onChoosePlates(dishId)` on new plates of a dish (the menu page owns that
+// dialog). While it's open (`plateDialogOpen`), Escape is its own.
+const BagDrawer = ({
+  open,
+  step = "order",
+  onClose,
+  onEditPlate,
+  onChoosePlates,
+  plateDialogOpen = false,
+}) => {
   const {
     user,
     cart,
     cartEntries,
+    plateEntries,
+    removePlate,
     cartCount,
     addItem,
     removeItem,
@@ -358,17 +371,20 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
     addresses[0] ??
     null;
 
-  // Items the menu says are sold out, or the quote refused.
-  const unavailableIds = new Set(
-    cartEntries
-      .filter((item) => item.soldOut)
-      .map((item) => item.id)
-      .concat(quote.unavailableId ? [quote.unavailableId] : []),
-  );
+  // Line i of the quote is entry i of the bag: the plain dishes, then the
+  // plates (StoreContext). `problemLine` is the line the server refused.
+  const plateLineIndex = (plateIndex) => cartEntries.length + plateIndex;
+  const refusedLine = (index) => quote.problemLine === index;
+  // The server's line for a bag entry, when the quote shown is for it.
+  const quoteLine = (index, menuItemId) => {
+    const line = quote.shown?.lines[index];
+    return line?.menuItemId === menuItemId ? line : null;
+  };
   const problem = quoteProblem(quote.error);
   // The bag holds items the menu hasn't shown yet (still loading, or it
   // couldn't load), so there's nothing to list or price.
-  const menuPending = cartCount > 0 && cartEntries.length === 0;
+  const menuPending =
+    cartCount > 0 && cartEntries.length === 0 && plateEntries.length === 0;
   const busy = Boolean(submitting);
   const canContinue = Boolean(quote.data) && !busy;
   const deliveryFeeKobo =
@@ -377,13 +393,13 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
   useEffect(() => {
     if (!open) return undefined;
     const onKeyDown = (event) => {
-      if (event.key !== "Escape" || addressFormOpen) return;
+      if (event.key !== "Escape" || addressFormOpen || plateDialogOpen) return;
       if (scheduleOpen) setScheduleOpen(false);
       else if (!busy) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose, scheduleOpen, addressFormOpen, busy]);
+  }, [open, onClose, scheduleOpen, addressFormOpen, plateDialogOpen, busy]);
 
   useEffect(() => {
     if (!open) setScheduleOpen(false);
@@ -479,8 +495,8 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
       setFormError(error.message);
       return;
     }
-    if (isApiError(error, "ITEM_UNAVAILABLE")) {
-      // Back to the bag, where the fresh quote marks the item.
+    if (isApiError(error, "ITEM_UNAVAILABLE", "OPTIONS_INVALID")) {
+      // Back to the bag, where the fresh quote marks the item or plate.
       loadMenu();
       quote.retry();
       navigate("/bag", { scroll: false });
@@ -873,13 +889,18 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
                 ) : (
                   <div>
                     <div className="space-y-2.5">
-                      {cartEntries.map((item) => {
-                        const unavailable = unavailableIds.has(item.id);
+                      {cartEntries.map((item, index) => {
+                        // A dish that now needs a pick (a protein) but was
+                        // put in the bag bare, before it had one.
+                        const missingPick =
+                          !item.soldOut && needsPicks(item)
+                            ? plateProblem(item, emptyPlate())
+                            : null;
+                        const unavailable =
+                          item.soldOut || (refusedLine(index) && !missingPick);
                         // The server's line once it has priced the bag; the
                         // menu's price (also from the API) until then.
-                        const line = quote.shown?.lines.find(
-                          (entry) => entry.menuItemId === item.id,
-                        );
+                        const line = quoteLine(index, item.id);
                         return (
                           <div
                             key={item.id}
@@ -917,6 +938,12 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
                                     Not available right now. Remove it to check
                                     out.
                                   </p>
+                                ) : missingPick ? (
+                                  <p className="mt-1 text-[11px] font-bold text-tomato">
+                                    {missingPick} for{" "}
+                                    {item.quantity > 1 ? "each plate" : "this plate"} to
+                                    check out.
+                                  </p>
                                 ) : (
                                   <p className="mt-1 text-[11px] font-medium text-ink/50">
                                     {line
@@ -943,6 +970,16 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
                                 >
                                   Remove
                                 </button>
+                              ) : missingPick && onChoosePlates ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onChoosePlates(item.id)}
+                                  aria-haspopup="dialog"
+                                  aria-label={`Choose options for ${item.name}`}
+                                  className="shrink-0 rounded-full bg-ink px-3 py-1.5 text-[11px] font-bold text-cream"
+                                >
+                                  Choose
+                                </button>
                               ) : (
                                 <QuantityControl
                                   item={item}
@@ -951,6 +988,105 @@ const BagDrawer = ({ open, step = "order", onClose }) => {
                                   compact
                                 />
                               )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {plateEntries.map((plate, plateIndex) => {
+                        const index = plateLineIndex(plateIndex);
+                        const { dish } = plate;
+                        const sameDish = plateEntries.filter(
+                          (entry) => entry.dishId === plate.dishId,
+                        );
+                        const plateLabel = `Plate ${sameDish.indexOf(plate) + 1}`;
+                        const soldOut = dish.soldOut;
+                        // What's wrong with it by today's menu, else what
+                        // the server refused it for.
+                        const issue = soldOut
+                          ? "Not available right now. Remove it to check out."
+                          : plate.problem
+                            ? `${plate.problem}. Edit it to check out.`
+                            : refusedLine(index)
+                              ? quote.error?.message
+                              : null;
+                        const line = quoteLine(index, plate.dishId);
+                        const note = plate.note.trim();
+                        return (
+                          <div
+                            key={plate.key}
+                            className={`flex gap-3 rounded-2xl p-2.5 ${
+                              issue
+                                ? "bg-tomato/[0.06] ring-1 ring-tomato/40"
+                                : "bg-cream"
+                            }`}
+                          >
+                            {dish.image ? (
+                              <img
+                                src={dish.image}
+                                alt={dish.name}
+                                className={`h-[58px] w-[58px] shrink-0 rounded-xl bg-sand ${
+                                  dish.imageFit === "cover"
+                                    ? "object-cover"
+                                    : "object-contain p-1"
+                                } ${soldOut ? "opacity-50 grayscale" : ""}`}
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className="grid h-[58px] w-[58px] shrink-0 place-items-center rounded-xl bg-sand font-display text-[22px] font-black text-tomato/70"
+                              >
+                                {dish.name.trim()[0]?.toUpperCase()}
+                              </span>
+                            )}
+                            <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-[13px] font-bold leading-tight text-ink">
+                                  {dish.name}
+                                  {sameDish.length > 1 && (
+                                    <span className="font-semibold text-ink/50">
+                                      {" "}· {plateLabel}
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="mt-1 text-[11px] font-medium leading-[1.4] text-ink/60">
+                                  {plate.summary}
+                                </p>
+                                {note && (
+                                  <p className="mt-0.5 text-[11px] italic leading-[1.4] text-ink/50">
+                                    “{note}”
+                                  </p>
+                                )}
+                                {issue ? (
+                                  <p className="mt-1 text-[11px] font-bold text-tomato">
+                                    {issue}
+                                  </p>
+                                ) : (
+                                  <p className="mt-1 text-[12px] font-bold text-ink">
+                                    {formatKobo(line ? line.lineTotalKobo : plate.priceKobo)}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex shrink-0 flex-col items-end gap-1">
+                                {onEditPlate && !soldOut && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onEditPlate(plate.key)}
+                                    aria-haspopup="dialog"
+                                    aria-label={`Edit ${dish.name}, ${plateLabel}`}
+                                    className="inline-flex h-8 items-center rounded-full border border-ink/20 bg-cream-light px-3 text-[12px] font-bold text-ink transition-colors hover:border-ink/40"
+                                  >
+                                    Edit
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => removePlate(plate.key)}
+                                  aria-label={`Remove ${dish.name}, ${plateLabel}`}
+                                  className="inline-flex h-8 items-center rounded-full px-2 text-[12px] font-bold text-tomato transition-colors hover:bg-tomato/10"
+                                >
+                                  Remove
+                                </button>
+                              </div>
                             </div>
                           </div>
                         );

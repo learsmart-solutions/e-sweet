@@ -129,6 +129,17 @@ const formatAddress = (address) =>
 
 // ---- Shape for the UI -------------------------------------------------------
 
+// "Turkey · Dodo, Moi-moi": the picks grouped as the menu lists them (the
+// API sends them in the menu's order, each with its group's label).
+export const optionsSummary = (options = []) => {
+  const groups = new Map();
+  options.forEach((option) => {
+    const names = groups.get(option.groupLabel) ?? [];
+    groups.set(option.groupLabel, [...names, option.name]);
+  });
+  return [...groups.values()].map((names) => names.join(", ")).join(" · ");
+};
+
 const localTime = (iso) =>
   new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -165,12 +176,27 @@ export const toOrder = (order) => {
         : "Waiting for payment",
     ...(full
       ? {
-          items: order.items.map((item) => ({
-            menuItemId: item.menuItemId,
-            name: item.name,
-            qty: item.quantity,
-            unitPrice: nairaFromKobo(item.unitPriceKobo),
-          })),
+          items: order.items.map((item) => {
+            const options = item.options ?? [];
+            const note = item.note?.trim() || "";
+            return {
+              menuItemId: item.menuItemId,
+              name: item.name,
+              qty: item.quantity,
+              // One plate: the dish plus its picks, as placed.
+              unitPrice: nairaFromKobo(item.unitPriceKobo),
+              // The picks as they were ordered ("Turkey · Dodo, Moi-moi"),
+              // and the plate's own note; empty for plain dishes.
+              options,
+              note,
+              customisation: optionsSummary(options),
+              // What Reorder needs to put the same plate back in the bag.
+              plate:
+                options.length || note
+                  ? { optionIds: options.map((option) => option.id), note }
+                  : null,
+            };
+          }),
           subtotal: nairaFromKobo(order.subtotalKobo),
           packCount: order.packCount,
           packUnitFee: nairaFromKobo(order.packUnitFeeKobo),

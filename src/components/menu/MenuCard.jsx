@@ -4,10 +4,17 @@ import { formatNaira } from "../../context/StoreContext";
 // One dish on the menu page. `item` comes from lib/menu (the API's menu):
 // a sold-out item stays on the page, greyed and without an Add button, so
 // customers can see it's on the menu but not available today.
-const MenuCard = ({ item, quantity, onAdd, onRemove }) => {
+//
+// Dishes with option groups (lib/plates) open the plate options through
+// `onChoose`: from an "Add side" link when the picks are optional, and from
+// the Add button itself when one is required (a protein), since the bag
+// can't take that dish bare. `plateCount` is how many of its plates are in
+// the bag.
+const MenuCard = ({ item, quantity, onAdd, onRemove, onChoose, required = false, plateCount = 0 }) => {
   const badgeTone =
     item.badgeTone === "ink" ? "bg-ink text-cream" : "bg-tomato text-white";
   const soldOut = item.soldOut;
+  const choose = onChoose ? () => onChoose(item.id) : null;
 
   return (
     <article
@@ -70,6 +77,29 @@ const MenuCard = ({ item, quantity, onAdd, onRemove }) => {
           {item.description}
         </p>
 
+        {choose && !soldOut && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+            {!required && (
+              <button
+                type="button"
+                onClick={choose}
+                aria-haspopup="dialog"
+                aria-label={`Add side to ${item.name}`}
+                className="inline-flex min-h-8 items-center gap-1 rounded-full text-[12px] font-bold text-tomato underline decoration-tomato/40 underline-offset-[3px] transition-colors hover:decoration-tomato focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato"
+              >
+                <span aria-hidden="true">+</span>
+                Add side
+              </button>
+            )}
+            {plateCount > 0 && (
+              <span className="text-[11px] font-semibold text-ink/50">
+                {!required && "· "}
+                {plateCount} plate{plateCount === 1 ? "" : "s"} in your bag
+              </span>
+            )}
+          </div>
+        )}
+
         <div className="mt-auto flex items-center justify-between gap-3 pt-3">
           <p
             className={`font-display text-[18px] font-black tracking-[-0.02em] ${
@@ -95,6 +125,17 @@ const MenuCard = ({ item, quantity, onAdd, onRemove }) => {
                 Unavailable
               </span>
             )
+          ) : required && choose ? (
+            <button
+              type="button"
+              onClick={choose}
+              aria-haspopup="dialog"
+              aria-label={`Choose ${item.name} options and add to your bag`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-tomato px-4 text-[12px] font-bold text-white shadow-[0_3px_0_#a5130c] transition-transform duration-200 hover:-translate-y-0.5 hover:bg-[#bf1f18] active:translate-y-0"
+            >
+              {plateCount > 0 ? "Add another" : "Add"}
+              <span aria-hidden="true">+</span>
+            </button>
           ) : quantity > 0 ? (
             <div className="inline-flex h-9 items-center gap-1 rounded-full bg-ink px-1.5 text-cream">
               <button

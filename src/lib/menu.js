@@ -38,6 +38,21 @@ const toMenuItem = (item) => {
     // A staff photo fills the frame; the local cut-outs sit inside it.
     imageFit: item.image ? "cover" : "contain",
     soldOut: Boolean(item.soldOutToday),
+    // Protein, Sides, …: what the plate options offer (lib/plates). Prices
+    // stay in kobo; `min`/`max` are the owner's rules, never hard-coded.
+    optionGroups: (item.optionGroups ?? []).map((group) => ({
+      id: group.id,
+      slug: group.slug,
+      label: group.label,
+      min: Number(group.min) || 0,
+      max: group.max ?? null,
+      options: (group.options ?? []).map((option) => ({
+        id: option.id,
+        name: option.name,
+        priceKobo: option.priceKobo,
+        available: option.available !== false,
+      })),
+    })),
   };
 };
 

@@ -107,6 +107,16 @@ const Receipt = ({ receipt }) => (
               <span className="block text-sm font-semibold">
                 {item.qty}× {item.name}
               </span>
+              {item.customisation && (
+                <span className="block text-[12px] text-muted">
+                  {item.customisation}
+                </span>
+              )}
+              {item.note && (
+                <span className="block text-[12px] italic text-muted">
+                  “{item.note}”
+                </span>
+              )}
               {item.qty > 1 && (
                 <span className="block text-[12px] text-muted">
                   {formatNaira(item.unitPrice)} each
