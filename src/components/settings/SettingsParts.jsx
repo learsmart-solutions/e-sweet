@@ -142,23 +142,33 @@ export const SettingsRow = ({ label, description, icon, to }) => (
   </Link>
 );
 
-// Terms and privacy pages do not exist yet, so these are plain text until
-// the legal copy is ready.
+// Links to the Terms of Use and Privacy Policy (pages/LegalPage).
+const legalLinkClass =
+  "underline decoration-from-font underline-offset-2 transition-colors hover:text-ink";
+
 export const LegalInfo = ({ compact = false }) =>
   compact ? (
     <div className="flex flex-col gap-1 px-3.5 py-2 text-[12px] text-muted">
-      <p>Terms of service · Privacy policy</p>
+      <p>
+        <Link to="/legal/terms" className="transition-colors hover:text-ink">
+          Terms of service
+        </Link>
+        {" · "}
+        <Link to="/legal/privacy" className="transition-colors hover:text-ink">
+          Privacy policy
+        </Link>
+      </p>
       <p>e&apos;sweet · version {APP_VERSION}</p>
     </div>
   ) : (
     <div className="flex flex-col gap-1.5 p-1 text-[12px] text-muted">
       <p className="flex gap-4">
-        <span className="underline decoration-from-font underline-offset-2">
+        <Link to="/legal/terms" className={legalLinkClass}>
           Terms of service
-        </span>
-        <span className="underline decoration-from-font underline-offset-2">
+        </Link>
+        <Link to="/legal/privacy" className={legalLinkClass}>
           Privacy policy
-        </span>
+        </Link>
       </p>
       <p>e&apos;sweet · version {APP_VERSION}</p>
     </div>
