@@ -121,10 +121,13 @@ const MenuPage = ({
   const dishPlates = (dishId) =>
     plateEntries.filter((plate) => plate.dishId === dishId);
 
-  const openPlates = (dishId) => {
+  // convertPlain: from "Add sides" on a plain dish in the bag, whose plain
+  // portions become the plates (rather than plates on top of them).
+  const openPlates = (dishId, { convertPlain = false } = {}) => {
     const existing = dishPlates(dishId);
     const plain = cart[dishId] || 0;
-    const fromPlain = plain > 0 && needsPicks(menu.items.find((item) => item.id === dishId));
+    const fromPlain =
+      plain > 0 && (convertPlain || needsPicks(menu.items.find((item) => item.id === dishId)));
     const fresh = Array.from({ length: fromPlain ? plain : 1 }, emptyPlate);
     setPlateEdit({
       dishId,

@@ -10,7 +10,7 @@ import { isApiError, ServerUnavailableError } from "../../lib/api";
 import { OfflineError } from "../../lib/request";
 import { loadMenu } from "../../lib/menu";
 import { formatKobo } from "../../lib/money";
-import { needsPicks, plateProblem, emptyPlate } from "../../lib/plates";
+import { needsPicks, noPicksNote, plateProblem, emptyPlate } from "../../lib/plates";
 import { CHECKOUT_ATTEMPT_KEY, rememberPayingOrder } from "../../lib/payingOrder";
 import {
   newIdempotencyKey,
@@ -288,6 +288,25 @@ const savedAddressText = (address) =>
 
 const errorBoxClass =
   "mt-3 rounded-xl bg-tomato/[0.07] px-3.5 py-2.5 text-[12px] font-semibold leading-[1.45] text-tomato";
+
+// "+ Add sides" under a meal in the bag that has none of its picks yet,
+// with a note that it comes without them, for customers who missed the
+// link on the menu card.
+const AddSidesPrompt = ({ name, note, onClick }) => (
+  <div className="mt-1.5">
+    <button
+      type="button"
+      onClick={onClick}
+      aria-haspopup="dialog"
+      aria-label={`Add sides to ${name}`}
+      className="inline-flex min-h-8 items-center gap-1 rounded-full text-[12px] font-bold text-tomato underline decoration-tomato/40 underline-offset-[3px] transition-colors hover:decoration-tomato focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tomato"
+    >
+      <span aria-hidden="true">+</span>
+      Add sides
+    </button>
+    <p className="text-[11px] leading-[1.4] text-ink/55">{note}</p>
+  </div>
+);
 
 // `onEditPlate(key)` opens the plate options on a plate in the bag, and
 // `onChoosePlates(dishId)` on new plates of a dish (the menu page owns that
@@ -901,6 +920,10 @@ const BagDrawer = ({
                         // The server's line once it has priced the bag; the
                         // menu's price (also from the API) until then.
                         const line = quoteLine(index, item.id);
+                        const sidesNote =
+                          !unavailable && !missingPick && onChoosePlates
+                            ? noPicksNote(item)
+                            : null;
                         return (
                           <div
                             key={item.id}
@@ -960,6 +983,13 @@ const BagDrawer = ({
                                     )}
                                   </p>
                                 )}
+                                {sidesNote && (
+                                  <AddSidesPrompt
+                                    name={item.name}
+                                    note={sidesNote}
+                                    onClick={() => onChoosePlates(item.id, { convertPlain: true })}
+                                  />
+                                )}
                               </div>
                               {unavailable ? (
                                 <button
@@ -1011,6 +1041,11 @@ const BagDrawer = ({
                               : null;
                         const line = quoteLine(index, plate.dishId);
                         const note = plate.note.trim();
+                        // A plate saved with nothing picked ("No extras").
+                        const sidesNote =
+                          !issue && onEditPlate && plate.optionIds.length === 0
+                            ? noPicksNote(dish)
+                            : null;
                         return (
                           <div
                             key={plate.key}
@@ -1064,6 +1099,13 @@ const BagDrawer = ({
                                   <p className="mt-1 text-[12px] font-bold text-ink">
                                     {formatKobo(line ? line.lineTotalKobo : plate.priceKobo)}
                                   </p>
+                                )}
+                                {sidesNote && (
+                                  <AddSidesPrompt
+                                    name={dish.name}
+                                    note={sidesNote}
+                                    onClick={() => onEditPlate(plate.key)}
+                                  />
                                 )}
                               </div>
                               <div className="flex shrink-0 flex-col items-end gap-1">

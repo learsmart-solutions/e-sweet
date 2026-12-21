@@ -25,6 +25,20 @@ export const hasOptions = (dish) => Boolean(dish?.optionGroups?.length);
 export const needsPicks = (dish) =>
   Boolean(dish?.optionGroups?.some((group) => group.min > 0));
 
+const isProteinGroup = (group) =>
+  group.slug === "protein" || /protein/i.test(group.label ?? "");
+
+// The note under a meal in the bag that has none of its picks yet, so
+// customers who missed "Add sides" on the menu know the meal comes without
+// them. Null for a dish with no options, and for one that needs a pick
+// (the bag already asks for that before checkout).
+export const noPicksNote = (dish) => {
+  if (!hasOptions(dish) || needsPicks(dish)) return null;
+  return dish.optionGroups.some(isProteinGroup)
+    ? "Protein is not included with this meal. Select Add sides to choose one."
+    : "Sides are not included with this meal. Select Add sides to choose some.";
+};
+
 let keyCount = 0;
 export const newPlateKey = () => {
   keyCount += 1;
