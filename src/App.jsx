@@ -10,6 +10,7 @@ import AuthPage from "./pages/AuthPage";
 import Settings from "./pages/Settings";
 import LegalPage from "./pages/LegalPage";
 import WhatsAppFab from "./components/WhatsAppFab";
+import InstallPrompt from "./components/InstallPrompt";
 import Snowfall from "./components/snow/Snowfall";
 
 const knownRoutes = new Set([
@@ -29,6 +30,16 @@ const knownRoutes = new Set([
 const PINNED_BAR_ROUTES = new Set([
   "/settings/profile",
   "/settings/food-preferences",
+]);
+
+// Pages where the add-to-home-screen card would get in the way: paying,
+// signing in, and the bag on its way to checkout.
+const NO_INSTALL_PROMPT_ROUTES = new Set([
+  "/bag",
+  "/checkout",
+  "/checkout-auth",
+  "/signup",
+  "/login",
 ]);
 
 const isSettingsRoute = (route) =>
@@ -117,6 +128,9 @@ const App = () => {
       {legalRoute && <LegalPage route={route} />}
       {homeRoute && <HomePage />}
       <Snowfall />
+      <InstallPrompt
+        hidden={NO_INSTALL_PROMPT_ROUTES.has(route) || orderReturnCode !== null}
+      />
       {!homeRoute && orderReturnCode === null && (
         <WhatsAppFab
           hidden={
