@@ -1,10 +1,12 @@
 import React, { useId, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import useDialogA11y from "../../hooks/useDialogA11y";
+import { groupsFor } from "../../lib/customPlate";
 import { formatKobo } from "../../lib/money";
 import { buttonVariants } from "../settings/settingsStyles";
 import {
   PLATE_NOTE_MAX,
+  countOf,
   emptyPlate,
   groupRuleLabel,
   isSingleChoice,
@@ -55,7 +57,30 @@ const UtensilsIcon = () => (
 // `soldOut` and `disabled` differ: an option is also disabled when its
 // group is full, which doesn't make it sold out. Only `soldOut` shows the
 // label and strikethrough. A sold-out option already picked stays enabled
-// so it can be taken off.
+// so it can be taken off. A portion (`onStep`) that's picked gets − and +.
+const stepClass =
+  "grid size-9 shrink-0 place-items-center rounded-full bg-sand text-lg leading-none font-bold outline-none hover:bg-ink hover:text-cream-light focus-visible:ring-2 focus-visible:ring-tomato disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-sand disabled:hover:text-ink";
+
+const PortionStepper = ({ label, portions, canAdd, onStep }) => (
+  <div role="group" aria-label={`Portions of ${label}`} className="flex shrink-0 items-center gap-1">
+    <button type="button" onClick={() => onStep(-1)} aria-label={`One portion less of ${label}`} className={stepClass}>
+      −
+    </button>
+    <span aria-live="polite" className="w-6 text-center text-[15px] font-bold">
+      {portions}
+    </span>
+    <button
+      type="button"
+      onClick={() => onStep(1)}
+      disabled={!canAdd}
+      aria-label={`One more portion of ${label}`}
+      className={stepClass}
+    >
+      +
+    </button>
+  </div>
+);
+
 const OptionRow = ({ type, name, label, checked, disabled, soldOut, priceKobo, onChange }) => (
   <label
     className={`flex min-h-12 items-center gap-3 rounded-[14px] border px-3.5 text-[15px] text-ink ${
@@ -92,7 +117,9 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
   const dialogRef = useDialogA11y({ open: true, onClose, initialFocusRef: activeTabRef });
 
   const plate = plates[active];
-  const groups = dish.optionGroups;
+  // A custom plate offers what the dishes on it do.
+  const groups = groupsFor(dish, plate);
+  const custom = groups.some((group) => group.portions);
   const problems = plates.map((p) => plateProblem(dish, p));
   const firstProblem = problems.findIndex(Boolean);
   const totalKobo = plates.reduce((sum, p) => sum + platePriceKobo(dish, p), 0);
@@ -116,6 +143,17 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
       next = [...plate.optionIds, optionId];
     }
     updatePlate({ optionIds: next });
+  };
+
+  // − and + on a picked portion; the last one taken off unpicks it.
+  const stepPortion = (optionId, by) => {
+    const at = plate.optionIds.lastIndexOf(optionId);
+    updatePlate({
+      optionIds:
+        by > 0
+          ? [...plate.optionIds, optionId]
+          : plate.optionIds.filter((_, index) => index !== at),
+    });
   };
 
   const addPlate = () => {
@@ -199,11 +237,14 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
             </span>
             <div className="min-w-0">
               <h2 id={titleId} className="truncate font-display text-[22px] font-extrabold tracking-[-0.02em]">
-                {dish.name}
+                {dish.cardName ?? dish.name}
               </h2>
               <p className="text-[13px] text-muted">
-                {formatKobo(dish.priceKobo)} a plate · choose{" "}
-                {groups.map((group) => group.label.toLowerCase()).join(" and ")} for each plate
+                {custom
+                  ? "Pick your portions, then add protein and sides"
+                  : `${formatKobo(dish.priceKobo)} a plate · choose ${groups
+                      .map((group) => group.label.toLowerCase())
+                      .join(" and ")} for each plate`}
               </p>
             </div>
           </div>
@@ -281,10 +322,13 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
           >
             {groups.map((group) => {
               const single = isSingleChoice(group);
-              const picked = group.options.filter((option) => plate.optionIds.includes(option.id));
-              const full = group.max !== null && picked.length >= group.max;
+              const count = group.options.reduce((sum, option) => sum + countOf(plate, option.id), 0);
+              const full = group.max !== null && count >= group.max;
               return (
-                <fieldset key={group.id} className="flex flex-col gap-2">
+                <fieldset
+                  key={group.id}
+                  className={`flex min-w-0 flex-col gap-2 ${group.portions ? "sm:col-span-full" : ""}`}
+                >
                   <legend className="mb-2 flex w-full items-center justify-between gap-2">
                     <span className="font-display text-base font-extrabold">{group.label}</span>
                     <span
@@ -298,18 +342,33 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
                   {group.options.map((option) => {
                     const checked = plate.optionIds.includes(option.id);
                     const soldOut = !option.available;
-                    return (
+                    const portions = countOf(plate, option.id);
+                    const row = (
                       <OptionRow
                         key={option.id}
                         type={single ? "radio" : "checkbox"}
                         name={`${tabIdBase}-${group.id}`}
                         label={option.name}
-                        priceKobo={option.priceKobo}
+                        priceKobo={option.priceKobo * Math.max(1, portions)}
                         checked={checked}
                         soldOut={soldOut}
                         disabled={!checked && (soldOut || (!single && full))}
                         onChange={() => toggleOption(group, option.id)}
                       />
+                    );
+                    if (!group.portions) return row;
+                    return (
+                      <div key={option.id} className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1">{row}</div>
+                        {checked && (
+                          <PortionStepper
+                            label={option.name}
+                            portions={portions}
+                            canAdd={!full && !soldOut}
+                            onStep={(by) => stepPortion(option.id, by)}
+                          />
+                        )}
+                      </div>
                     );
                   })}
                 </fieldset>

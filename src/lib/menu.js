@@ -11,6 +11,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { apiRequest } from "./api";
 import { OfflineError } from "./request";
 import { localMenuImage } from "../data/menu";
+import { customPlateDish } from "./customPlate";
 import { nairaFromKobo } from "./money";
 
 // Badges the kitchen uses to shout about heat or popularity are red; any
@@ -38,6 +39,9 @@ const toMenuItem = (item) => {
     // A staff photo fills the frame; the local cut-outs sit inside it.
     imageFit: item.image ? "cover" : "contain",
     soldOut: Boolean(item.soldOutToday),
+    // Whether it can be a portion on a custom plate, and what one costs.
+    customPlate: item.customPlate === true,
+    portionPriceKobo: item.extraPortionPriceKobo ?? null,
     // Protein, Sides, …: what the plate options offer (lib/plates). Prices
     // stay in kobo; `min`/`max` are the owner's rules, never hard-coded.
     optionGroups: (item.optionGroups ?? []).map((group) => ({
@@ -54,6 +58,17 @@ const toMenuItem = (item) => {
       })),
     })),
   };
+};
+
+// "Build your own plate" goes first in the category its portions come from.
+const withCustomPlate = (categories) => {
+  const custom = customPlateDish(categories.flatMap((category) => category.items));
+  if (!custom) return categories;
+  return categories.map((category) =>
+    category.name === custom.category
+      ? { ...category, items: [custom, ...category.items] }
+      : category,
+  );
 };
 
 // ---- Shared state -----------------------------------------------------------
@@ -103,12 +118,14 @@ export const loadMenu = () => {
   if (state.status !== "ready") setState({ status: "loading", error: null });
   inFlight = Promise.all([apiRequest("/menu"), apiRequest("/store")])
     .then(([menu, store]) => {
-      const categories = (menu?.categories ?? []).map((category) => ({
-        id: category.id,
-        slug: category.slug,
-        name: category.name,
-        items: category.items.map(toMenuItem),
-      }));
+      const categories = withCustomPlate(
+        (menu?.categories ?? []).map((category) => ({
+          id: category.id,
+          slug: category.slug,
+          name: category.name,
+          items: category.items.map(toMenuItem),
+        })),
+      );
       setState({
         status: "ready",
         categories,

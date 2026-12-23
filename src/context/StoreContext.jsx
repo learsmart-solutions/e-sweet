@@ -15,6 +15,7 @@ import {
 } from "../lib/referrals";
 import { fetchMe, logOut, toUser, updateMe } from "../lib/auth";
 import { isApiError } from "../lib/api";
+import { CUSTOM_PLATE_ID } from "../lib/customPlate";
 import { currentMenu, findMenuItem, loadMenu, useMenu } from "../lib/menu";
 import {
   bagLines,
@@ -110,6 +111,9 @@ const withPhoto = (user) => {
 // entries are dropped on load rather than failing every quote.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// A plate's dish: one of the API's, or the site's own custom plate.
+const isDishId = (id) => id === CUSTOM_PLATE_ID || UUID.test(id);
+
 const readCart = () => {
   const stored = readJson(CART_KEY, {});
   if (!stored || typeof stored !== "object") return {};
@@ -126,7 +130,7 @@ const readPlates = () => {
   const stored = readJson(PLATES_KEY, []);
   if (!Array.isArray(stored)) return [];
   return stored
-    .filter((plate) => plate && UUID.test(plate.dishId))
+    .filter((plate) => plate && isDishId(plate.dishId))
     .map((plate) => ({
       key: typeof plate.key === "string" && plate.key ? plate.key : newPlateKey(),
       dishId: plate.dishId,

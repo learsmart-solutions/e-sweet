@@ -10,7 +10,7 @@ import { isApiError, ServerUnavailableError } from "../../lib/api";
 import { OfflineError } from "../../lib/request";
 import { loadMenu } from "../../lib/menu";
 import { formatKobo } from "../../lib/money";
-import { needsPicks, noPicksNote, plateProblem, emptyPlate } from "../../lib/plates";
+import { needsPicks, noPicksNote, plateLine, plateProblem, emptyPlate } from "../../lib/plates";
 import { CHECKOUT_ATTEMPT_KEY, rememberPayingOrder } from "../../lib/payingOrder";
 import {
   newIdempotencyKey,
@@ -1039,7 +1039,7 @@ const BagDrawer = ({
                             : refusedLine(index)
                               ? quote.error?.message
                               : null;
-                        const line = quoteLine(index, plate.dishId);
+                        const line = quoteLine(index, plateLine(plate).menuItemId);
                         const note = plate.note.trim();
                         // A plate saved with nothing picked ("No extras").
                         const sidesNote =
