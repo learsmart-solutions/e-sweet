@@ -10,8 +10,11 @@
 // menu's, shown until the quote answers.
 //
 // A plate in the bag: { key, dishId, optionIds: [uuid], note }. Each is its
-// own bag line, sent as { menuItemId, quantity: 1, optionIds, note }.
+// own bag line, sent as { menuItemId, quantity: 1, optionIds, note }. A
+// custom plate's portions are picks too, an id once per portion
+// (lib/customPlate).
 
+import { CUSTOM_PLATE_ID, groupsFor } from "./customPlate";
 import { formatKobo } from "./money";
 
 // The API's limits on one line.
@@ -60,12 +63,27 @@ export const groupRuleLabel = ({ min, max }) => {
   return max === null ? "Optional" : `Optional · up to ${max}`;
 };
 
+// How many of an option are on the plate: more than one only for portions.
+export const countOf = (plate, optionId) =>
+  plate.optionIds.filter((id) => id === optionId).length;
+
 const pickedIn = (group, plate) =>
-  group.options.filter((option) => plate.optionIds.includes(option.id));
+  group.portions
+    ? group.options.flatMap((option) =>
+        Array.from({ length: countOf(plate, option.id) }, () => option),
+      )
+    : group.options.filter((option) => plate.optionIds.includes(option.id));
+
+// "Smoky Jollof Rice, 2× Spicy Asun Fried Rice".
+export const countedNames = (names) => {
+  const counts = new Map();
+  names.forEach((name) => counts.set(name, (counts.get(name) ?? 0) + 1));
+  return [...counts].map(([name, count]) => (count > 1 ? `${count}× ${name}` : name)).join(", ");
+};
 
 // The plate's picks, in the menu's order, with their group.
 export const plateOptions = (dish, plate) =>
-  (dish.optionGroups ?? []).flatMap((group) =>
+  groupsFor(dish, plate).flatMap((group) =>
     pickedIn(group, plate).map((option) => ({ ...option, group })),
   );
 
@@ -78,8 +96,8 @@ export const platePriceKobo = (dish, plate) =>
 
 // "Turkey · Dodo, Moi-moi", or "No extras" for a plate with no picks.
 export const plateSummary = (dish, plate) => {
-  const parts = (dish.optionGroups ?? [])
-    .map((group) => pickedIn(group, plate).map((option) => option.name).join(", "))
+  const parts = groupsFor(dish, plate)
+    .map((group) => countedNames(pickedIn(group, plate).map((option) => option.name)))
     .filter(Boolean);
   return parts.length ? parts.join(" · ") : "No extras";
 };
@@ -90,11 +108,11 @@ export const plateSummary = (dish, plate) => {
  * sold-out pick by name.
  */
 export const plateProblem = (dish, plate) => {
-  for (const group of dish.optionGroups ?? []) {
+  for (const group of groupsFor(dish, plate)) {
     const picked = pickedIn(group, plate);
     const name = group.label.toLowerCase();
     if (picked.length < group.min) {
-      return group.min === 1 ? `Pick a ${name}` : `Pick at least ${group.min} ${name}`;
+      return group.min === 1 ? `Pick a ${group.one ?? name}` : `Pick at least ${group.min} ${name}`;
     }
     if (group.max !== null && picked.length > group.max) {
       return `Pick at most ${group.max} ${name}`;
@@ -113,33 +131,52 @@ export const optionPriceLabel = (priceKobo) =>
  * Plates saved on this device (or from an old order) against today's menu:
  * drops plates whose dish is gone or has no options any more, and picks the
  * dish no longer offers. A plate left short of a required pick is kept, so
- * the bag can ask for it rather than losing the plate.
+ * the bag can ask for it rather than losing the plate; a custom plate with
+ * none of its portions left is dropped, as its dishes are gone.
  */
 export const cleanPlates = (plates, dishById) =>
   (Array.isArray(plates) ? plates : [])
     .filter((plate) => plate && hasOptions(dishById[plate.dishId]))
     .map((plate) => {
-      const offered = new Set(
-        dishById[plate.dishId].optionGroups.flatMap((group) =>
-          group.options.map((option) => option.id),
-        ),
-      );
-      const optionIds = [...new Set(Array.isArray(plate.optionIds) ? plate.optionIds : [])]
-        .filter((id) => offered.has(id))
-        .slice(0, MAX_OPTION_IDS);
+      const groups = dishById[plate.dishId].optionGroups;
+      const idsIn = (list) =>
+        new Set(list.flatMap((group) => group.options.map((option) => option.id)));
+      const saved = Array.isArray(plate.optionIds) ? plate.optionIds : [];
+      const portions = groups.find((group) => group.portions);
+      const portionIds = portions
+        ? saved.filter((id) => idsIn([portions]).has(id)).slice(0, portions.max)
+        : [];
+      const offered = idsIn(groups.filter((group) => group !== portions));
+      const optionIds = [
+        ...portionIds,
+        ...[...new Set(saved)].filter((id) => offered.has(id)).slice(0, MAX_OPTION_IDS),
+      ];
       return {
         key: plate.key || newPlateKey(),
         dishId: plate.dishId,
         optionIds,
         note: typeof plate.note === "string" ? plate.note.slice(0, PLATE_NOTE_MAX) : "",
       };
-    });
+    })
+    .filter((plate) => plate.dishId !== CUSTOM_PLATE_ID || !needsPortion(dishById, plate));
+
+const needsPortion = (dishById, plate) =>
+  !plateOptions(dishById[plate.dishId], plate).some((option) => option.group.portions);
 
 // A plate as POST /checkout/quote and POST /orders take it. Empty picks and
-// a blank note are left out, so a plain dish sends what it always has.
+// a blank note are left out, so a plain dish sends what it always has. Takes
+// a bag entry (a plate with its `dish`).
 export const plateLine = (plate) => {
   const line = { menuItemId: plate.dishId, quantity: 1 };
-  if (plate.optionIds.length) line.optionIds = [...plate.optionIds];
+  if (plate.dishId === CUSTOM_PLATE_ID) {
+    // Only what the dishes on it offer: a pick left over from a portion
+    // since taken off isn't sent.
+    const picks = plateOptions(plate.dish, plate);
+    const optionIds = picks.filter((pick) => !pick.group.portions).map((pick) => pick.id);
+    line.portionIds = picks.filter((pick) => pick.group.portions).map((pick) => pick.id);
+    line.menuItemId = line.portionIds[0];
+    if (optionIds.length) line.optionIds = optionIds;
+  } else if (plate.optionIds.length) line.optionIds = [...plate.optionIds];
   const note = plate.note.trim();
   if (note) line.note = note;
   return line;

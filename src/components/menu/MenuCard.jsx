@@ -14,6 +14,8 @@ const MenuCard = ({ item, quantity, onAdd, onRemove, onChoose, required = false,
   const badgeTone =
     item.badgeTone === "ink" ? "bg-ink text-cream" : "bg-tomato text-white";
   const soldOut = item.soldOut;
+  // "Build your own plate" is ordered as a "Custom plate".
+  const name = item.cardName ?? item.name;
   const choose = onChoose ? () => onChoose(item.id) : null;
 
   return (
@@ -43,7 +45,7 @@ const MenuCard = ({ item, quantity, onAdd, onRemove, onChoose, required = false,
         {item.image ? (
           <img
             src={item.image}
-            alt={item.name}
+            alt={name}
             draggable={false}
             loading="eager"
             decoding="async"
@@ -71,7 +73,7 @@ const MenuCard = ({ item, quantity, onAdd, onRemove, onChoose, required = false,
 
       <div className="flex flex-1 flex-col p-4">
         <h3 className="font-display text-[16px] font-black leading-tight tracking-[-0.025em] text-ink sm:text-[17px]">
-          {item.name}
+          {name}
         </h3>
         <p className="mt-1.5 min-h-[38px] text-[12px] leading-[1.45] text-ink/55">
           {item.description}
@@ -106,6 +108,7 @@ const MenuCard = ({ item, quantity, onAdd, onRemove, onChoose, required = false,
               soldOut ? "text-ink/40" : "text-ink"
             }`}
           >
+            {item.priceFrom && <span className="text-[13px]">From </span>}
             {formatNaira(item.price)}
           </p>
 
@@ -130,7 +133,7 @@ const MenuCard = ({ item, quantity, onAdd, onRemove, onChoose, required = false,
               type="button"
               onClick={choose}
               aria-haspopup="dialog"
-              aria-label={`Choose ${item.name} options and add to your bag`}
+              aria-label={`Choose ${name} options and add to your bag`}
               className="inline-flex h-9 items-center gap-1.5 rounded-full bg-tomato px-4 text-[12px] font-bold text-white shadow-[0_3px_0_#a5130c] transition-transform duration-200 hover:-translate-y-0.5 hover:bg-[#bf1f18] active:translate-y-0"
             >
               {plateCount > 0 ? "Add another" : "Add"}

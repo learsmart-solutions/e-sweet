@@ -11,7 +11,9 @@
 // the Order history components read.
 
 import { apiRequest } from "./api";
+import { CUSTOM_PLATE_ID, PORTION_LABEL } from "./customPlate";
 import { nairaFromKobo } from "./money";
+import { countedNames } from "./plates";
 
 const orderPath = (code) => `/orders/${encodeURIComponent(code)}`;
 
@@ -137,7 +139,7 @@ export const optionsSummary = (options = []) => {
     const names = groups.get(option.groupLabel) ?? [];
     groups.set(option.groupLabel, [...names, option.name]);
   });
-  return [...groups.values()].map((names) => names.join(", ")).join(" · ");
+  return [...groups.values()].map(countedNames).join(" · ");
 };
 
 const localTime = (iso) =>
@@ -179,8 +181,11 @@ export const toOrder = (order) => {
           items: order.items.map((item) => {
             const options = item.options ?? [];
             const note = item.note?.trim() || "";
+            // A custom plate is filed under the first dish on it, but isn't
+            // that dish: Reorder puts a custom plate back.
+            const custom = options.some((option) => option.groupLabel === PORTION_LABEL);
             return {
-              menuItemId: item.menuItemId,
+              menuItemId: custom ? CUSTOM_PLATE_ID : item.menuItemId,
               name: item.name,
               qty: item.quantity,
               // One plate: the dish plus its picks, as placed.

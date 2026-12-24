@@ -178,7 +178,7 @@ const MenuPage = ({
     return browsableItems(menu.items).filter((item) => {
       const matchesQuery =
         !query ||
-        `${item.name} ${item.description} ${item.category}`
+        `${item.name} ${item.cardName ?? ""} ${item.description} ${item.category}`
           .toLowerCase()
           .includes(query);
       const matchesCategory =

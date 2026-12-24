@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { dishes } from "../../data/menu";
 import { browsableItems, useMenu } from "../../lib/menu";
+import { CUSTOM_PLATE_ID } from "../../lib/customPlate";
 import { formatNaira } from "../../lib/money";
 import { Link } from "../../lib/router";
 import { useStore } from "../../context/StoreContext";
@@ -15,9 +16,10 @@ const RAIL_SIZE = 5;
 // data/menu.js order, with their landing pictures), then, if some of those
 // are off the menu, other dishes that have a cut-out picture, bestsellers
 // first. Sold-out items are left out. Drinks and pictures that need a light
-// background to blend into don't suit the dark rail.
+// background to blend into don't suit the dark rail, and "Build your own
+// plate" isn't a dish.
 const liveRailDishes = (items) => {
-  const available = items.filter((item) => !item.soldOut);
+  const available = items.filter((item) => !item.soldOut && item.id !== CUSTOM_PLATE_ID);
   const bySlug = new Map(available.map((item) => [item.slug, item]));
   const picked = [];
   const add = (item, image) => {
