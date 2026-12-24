@@ -71,6 +71,8 @@ import {
 const SWITCH_NOTES = {
   existing: "You already have an account with this email. Enter your password to log in.",
   new: "There's no account with this email yet. Create a password to sign up.",
+  signUpAgain:
+    "We couldn't finish your sign-up here. Choose your password again and we'll send you a new code.",
 };
 
 const SwitchNote = ({ children }) => (
@@ -373,7 +375,16 @@ const AuthFlow = ({
         tip="Can't find it? Check spam or promotions."
         onSubmit={async (code) => afterSignIn(await verifyEmail({ email: email.trim(), code }))}
         onResend={() => resendCode(email.trim())}
-        onError={showUnexpected}
+        onError={(error) => {
+          // This browser didn't start the current sign-up for this email
+          // (another device, or someone else signed up with it since).
+          // Signing up again replaces it, with the password chosen here.
+          if (isApiError(error, "SIGN_UP_AGAIN")) {
+            setPassword("");
+            setSwitchNote(SWITCH_NOTES.signUpAgain);
+            go("createPassword");
+          } else showUnexpected(error);
+        }}
       />
     );
   }
