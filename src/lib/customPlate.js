@@ -18,8 +18,12 @@ export const PORTION_LABEL = "Portion";
 // The API's limit on one plate.
 const MAX_PORTIONS = 10;
 
-/** The "Build your own plate" entry for these menu items, or null when none can be a portion. */
-export const customPlateDish = (items) => {
+/**
+ * The "Build your own plate" entry for these menu items, or null when none
+ * can be a portion. image: the photo the owner set for it (GET /store), else
+ * its first dish's.
+ */
+export const customPlateDish = (items, image = null) => {
   const dishes = items.filter((item) => item.customPlate);
   if (!dishes.length) return null;
   const onSale = dishes.filter((item) => !item.soldOut);
@@ -41,9 +45,10 @@ export const customPlateDish = (items) => {
     category: dishes[0].category,
     badge: null,
     badgeTone: "ink",
-    image: dishes[0].image,
-    imageBlend: dishes[0].imageBlend,
-    imageFit: dishes[0].imageFit,
+    image: image || dishes[0].image,
+    // A staff photo fills the frame, like a dish's (lib/menu).
+    imageBlend: image ? null : dishes[0].imageBlend,
+    imageFit: image ? "cover" : dishes[0].imageFit,
     soldOut: onSale.length === 0,
     dishes,
     optionGroups: [
