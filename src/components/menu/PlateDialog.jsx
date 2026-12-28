@@ -5,9 +5,11 @@ import { groupsFor } from "../../lib/customPlate";
 import { formatKobo } from "../../lib/money";
 import { buttonVariants } from "../settings/settingsStyles";
 import {
+  MAX_OPTION_IDS,
   PLATE_NOTE_MAX,
   countOf,
   emptyPlate,
+  extrasFull,
   groupRuleLabel,
   isSingleChoice,
   optionPriceLabel,
@@ -57,7 +59,8 @@ const UtensilsIcon = () => (
 // `soldOut` and `disabled` differ: an option is also disabled when its
 // group is full, which doesn't make it sold out. Only `soldOut` shows the
 // label and strikethrough. A sold-out option already picked stays enabled
-// so it can be taken off. A portion (`onStep`) that's picked gets − and +.
+// so it can be taken off. A picked option gets − and + for its portions,
+// unless its group only takes one pick.
 const stepClass =
   "grid size-9 shrink-0 place-items-center rounded-full bg-sand text-lg leading-none font-bold outline-none hover:bg-ink hover:text-cream-light focus-visible:ring-2 focus-visible:ring-tomato disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-sand disabled:hover:text-ink";
 
@@ -120,6 +123,7 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
   // A custom plate offers what the dishes on it do.
   const groups = groupsFor(dish, plate);
   const custom = groups.some((group) => group.portions);
+  const noMoreExtras = extrasFull(dish, plate);
   const problems = plates.map((p) => plateProblem(dish, p));
   const firstProblem = problems.findIndex(Boolean);
   const totalKobo = plates.reduce((sum, p) => sum + platePriceKobo(dish, p), 0);
@@ -323,7 +327,8 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
             {groups.map((group) => {
               const single = isSingleChoice(group);
               const count = group.options.reduce((sum, option) => sum + countOf(plate, option.id), 0);
-              const full = group.max !== null && count >= group.max;
+              const full =
+                (group.max !== null && count >= group.max) || (!group.portions && noMoreExtras);
               return (
                 <fieldset
                   key={group.id}
@@ -352,21 +357,36 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
                         priceKobo={option.priceKobo * Math.max(1, portions)}
                         checked={checked}
                         soldOut={soldOut}
-                        disabled={!checked && (soldOut || (!single && full))}
+                        disabled={!checked && (soldOut || (full && !(single && count > 0)))}
                         onChange={() => toggleOption(group, option.id)}
                       />
                     );
-                    if (!group.portions) return row;
-                    return (
+                    if (single) return row;
+                    const stepper = checked && (
+                      <PortionStepper
+                        label={option.name}
+                        portions={portions}
+                        canAdd={!full && !soldOut}
+                        onStep={(by) => stepPortion(option.id, by)}
+                      />
+                    );
+                    // Base portions have the full width; protein and sides
+                    // share it, so their − and + go under the name.
+                    return group.portions ? (
                       <div key={option.id} className="flex items-center gap-2">
                         <div className="min-w-0 flex-1">{row}</div>
+                        {stepper}
+                      </div>
+                    ) : (
+                      <div key={option.id} className="flex flex-col gap-1.5">
+                        {row}
                         {checked && (
-                          <PortionStepper
-                            label={option.name}
-                            portions={portions}
-                            canAdd={!full && !soldOut}
-                            onStep={(by) => stepPortion(option.id, by)}
-                          />
+                          <div className="flex items-center justify-between gap-2 pl-3.5">
+                            <span aria-hidden="true" className="text-[13px] text-muted">
+                              Quantity
+                            </span>
+                            {stepper}
+                          </div>
                         )}
                       </div>
                     );
@@ -375,6 +395,13 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
               );
             })}
           </div>
+
+          {noMoreExtras && (
+            <p role="status" className="text-[13px] font-semibold text-muted">
+              That&apos;s the most one plate can take: {MAX_OPTION_IDS} portions of protein and
+              sides. Add another plate for more.
+            </p>
+          )}
 
           {triedSave && problems[active] && (
             <p role="alert" className="text-[13px] font-semibold text-tomato">
