@@ -39,8 +39,7 @@ Code: `src/components/settings/account/HelpPage.jsx`,
 - A screenshot cannot travel inside a link. Its file name is added to the
   message and the person attaches the file in the chat (the form says so).
 - Contact details (`SUPPORT_EMAIL`, `OPENING_HOURS`) live in
-  `src/lib/contact.js`, next to the phone numbers. `support@esweet.ng` is
-  not confirmed yet.
+  `src/lib/contact.js`, next to the phone numbers.
 - Order history's "Report an issue" uses the same `sendReport` and
   `buildReportMessage`, so both reports read the same way.
 

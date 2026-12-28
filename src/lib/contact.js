@@ -8,10 +8,9 @@ export const WHATSAPP_NUMBER = "2347062779851";
 export const contactPhoneLink = () =>
   CONTACT_PHONE ? `tel:+${CONTACT_PHONE}` : null;
 
-// Customer care email. Not confirmed yet: while it's empty, Help and support
-// hides the email row and the "No WhatsApp? Email …" fallback.
-// TODO (client): confirm the address.
-export const SUPPORT_EMAIL = "support@esweet.ng";
+// Customer care email, the same one as the legal pages. While it's empty, Help
+// and support hides the email row and the "No WhatsApp? Email …" fallback.
+export const SUPPORT_EMAIL = "support@e-sweet.ng";
 
 // Opening hours, shown on the landing page (Visit) and in Help and support.
 export const OPENING_HOURS = [
