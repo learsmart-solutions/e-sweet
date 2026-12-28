@@ -61,8 +61,11 @@ const toMenuItem = (item) => {
 };
 
 // "Build your own plate" goes first in the category its portions come from.
-const withCustomPlate = (categories) => {
-  const custom = customPlateDish(categories.flatMap((category) => category.items));
+const withCustomPlate = (categories, image) => {
+  const custom = customPlateDish(
+    categories.flatMap((category) => category.items),
+    image,
+  );
   if (!custom) return categories;
   return categories.map((category) =>
     category.name === custom.category
@@ -125,6 +128,7 @@ export const loadMenu = () => {
           name: category.name,
           items: category.items.map(toMenuItem),
         })),
+        store?.customPlateImage,
       );
       setState({
         status: "ready",
