@@ -10,14 +10,16 @@
 // menu's, shown until the quote answers.
 //
 // A plate in the bag: { key, dishId, optionIds: [uuid], note }. Each is its
-// own bag line, sent as { menuItemId, quantity: 1, optionIds, note }. A
-// custom plate's portions are picks too, an id once per portion
-// (lib/customPlate).
+// own bag line, sent as { menuItemId, quantity: 1, optionIds, note }. An id
+// is there once per portion (2× Chicken is the same id twice), and each
+// portion is charged and counts toward its group's max. A custom plate's
+// base portions are picks too (lib/customPlate).
 
 import { CUSTOM_PLATE_ID, groupsFor } from "./customPlate";
 import { formatKobo } from "./money";
 
-// The API's limits on one line.
+// The API's limits on one line. MAX_OPTION_IDS counts every protein and
+// side portion on the plate together, but not a custom plate's base portions.
 export const PLATE_NOTE_MAX = 140;
 export const MAX_OPTION_IDS = 10;
 
@@ -63,16 +65,14 @@ export const groupRuleLabel = ({ min, max }) => {
   return max === null ? "Optional" : `Optional · up to ${max}`;
 };
 
-// How many of an option are on the plate: more than one only for portions.
+// How many portions of an option are on the plate.
 export const countOf = (plate, optionId) =>
   plate.optionIds.filter((id) => id === optionId).length;
 
 const pickedIn = (group, plate) =>
-  group.portions
-    ? group.options.flatMap((option) =>
-        Array.from({ length: countOf(plate, option.id) }, () => option),
-      )
-    : group.options.filter((option) => plate.optionIds.includes(option.id));
+  group.options.flatMap((option) =>
+    Array.from({ length: countOf(plate, option.id) }, () => option),
+  );
 
 // "Smoky Jollof Rice, 2× Spicy Asun Fried Rice".
 export const countedNames = (names) => {
@@ -86,6 +86,10 @@ export const plateOptions = (dish, plate) =>
   groupsFor(dish, plate).flatMap((group) =>
     pickedIn(group, plate).map((option) => ({ ...option, group })),
   );
+
+// Whether the plate has all the protein and side portions the API takes.
+export const extrasFull = (dish, plate) =>
+  plateOptions(dish, plate).filter((option) => !option.group.portions).length >= MAX_OPTION_IDS;
 
 // What the menu says one plate costs, in kobo (the quote has the final say).
 export const platePriceKobo = (dish, plate) =>
@@ -149,7 +153,7 @@ export const cleanPlates = (plates, dishById) =>
       const offered = idsIn(groups.filter((group) => group !== portions));
       const optionIds = [
         ...portionIds,
-        ...[...new Set(saved)].filter((id) => offered.has(id)).slice(0, MAX_OPTION_IDS),
+        ...saved.filter((id) => offered.has(id)).slice(0, MAX_OPTION_IDS),
       ];
       return {
         key: plate.key || newPlateKey(),
