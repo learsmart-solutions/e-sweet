@@ -11,7 +11,7 @@
 // the Order history components read.
 
 import { apiRequest } from "./api";
-import { CUSTOM_PLATE_ID, PORTION_LABEL } from "./customPlate";
+import { CUSTOM_PLATE_ID, isCustomPlateLine } from "./customPlate";
 import { nairaFromKobo } from "./money";
 import { countedNames } from "./plates";
 
@@ -183,7 +183,7 @@ export const toOrder = (order) => {
             const note = item.note?.trim() || "";
             // A custom plate is filed under the first dish on it, but isn't
             // that dish: Reorder puts a custom plate back.
-            const custom = options.some((option) => option.groupLabel === PORTION_LABEL);
+            const custom = isCustomPlateLine(item);
             return {
               menuItemId: custom ? CUSTOM_PLATE_ID : item.menuItemId,
               name: item.name,
