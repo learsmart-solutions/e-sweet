@@ -15,7 +15,7 @@
 // portion is charged and counts toward its group's max. A custom plate's
 // base portions are picks too (lib/customPlate).
 
-import { CUSTOM_PLATE_ID, groupsFor } from "./customPlate";
+import { CUSTOM_PLATE_ID, groupsFor, plateAnchor } from "./customPlate";
 import { formatKobo } from "./money";
 
 // The API's limits on one line. MAX_OPTION_IDS counts every protein and
@@ -25,9 +25,11 @@ export const MAX_OPTION_IDS = 10;
 
 export const hasOptions = (dish) => Boolean(dish?.optionGroups?.length);
 
-// A dish that can't go in the bag without picks (a required protein): its
-// Add button opens the plate options instead of adding a bare dish.
+// A dish that can't go in the bag without picks (a required protein, or a
+// custom plate, which is nothing but its picks): its Add button opens the
+// plate options instead of adding a bare dish.
 export const needsPicks = (dish) =>
+  dish?.id === CUSTOM_PLATE_ID ||
   Boolean(dish?.optionGroups?.some((group) => group.min > 0));
 
 const isProteinGroup = (group) =>
@@ -109,14 +111,15 @@ export const plateSummary = (dish, plate) => {
 /**
  * Why the plate can't be ordered as it is, against today's menu, or null.
  * The first problem only: "Pick a protein", "Pick at most 3 sides", or a
- * sold-out pick by name.
+ * sold-out pick by name. A custom plate needs something on it that costs
+ * something: a dish, a protein or a side.
  */
 export const plateProblem = (dish, plate) => {
   for (const group of groupsFor(dish, plate)) {
     const picked = pickedIn(group, plate);
     const name = group.label.toLowerCase();
     if (picked.length < group.min) {
-      return group.min === 1 ? `Pick a ${group.one ?? name}` : `Pick at least ${group.min} ${name}`;
+      return group.min === 1 ? `Pick a ${name}` : `Pick at least ${group.min} ${name}`;
     }
     if (group.max !== null && picked.length > group.max) {
       return `Pick at most ${group.max} ${name}`;
@@ -124,6 +127,7 @@ export const plateProblem = (dish, plate) => {
     const soldOut = picked.find((option) => !option.available);
     if (soldOut) return `${soldOut.name} is sold out today`;
   }
+  if (dish.id === CUSTOM_PLATE_ID && platePriceKobo(dish, plate) === 0) return "Pick something";
   return null;
 };
 
@@ -135,8 +139,9 @@ export const optionPriceLabel = (priceKobo) =>
  * Plates saved on this device (or from an old order) against today's menu:
  * drops plates whose dish is gone or has no options any more, and picks the
  * dish no longer offers. A plate left short of a required pick is kept, so
- * the bag can ask for it rather than losing the plate; a custom plate with
- * none of its portions left is dropped, as its dishes are gone.
+ * the bag can ask for it rather than losing the plate. A custom plate is
+ * dropped with nothing left on it, or when a pick is gone and no dish is left:
+ * that may have been its dish, and the protein alone isn't what they built.
  */
 export const cleanPlates = (plates, dishById) =>
   (Array.isArray(plates) ? plates : [])
@@ -155,6 +160,9 @@ export const cleanPlates = (plates, dishById) =>
         ...portionIds,
         ...saved.filter((id) => offered.has(id)).slice(0, MAX_OPTION_IDS),
       ];
+      if (plate.dishId === CUSTOM_PLATE_ID && !portionIds.length) {
+        if (!optionIds.length || saved.some((id) => !offered.has(id))) return null;
+      }
       return {
         key: plate.key || newPlateKey(),
         dishId: plate.dishId,
@@ -162,10 +170,7 @@ export const cleanPlates = (plates, dishById) =>
         note: typeof plate.note === "string" ? plate.note.slice(0, PLATE_NOTE_MAX) : "",
       };
     })
-    .filter((plate) => plate.dishId !== CUSTOM_PLATE_ID || !needsPortion(dishById, plate));
-
-const needsPortion = (dishById, plate) =>
-  !plateOptions(dishById[plate.dishId], plate).some((option) => option.group.portions);
+    .filter(Boolean);
 
 // A plate as POST /checkout/quote and POST /orders take it. Empty picks and
 // a blank note are left out, so a plain dish sends what it always has. Takes
@@ -178,7 +183,7 @@ export const plateLine = (plate) => {
     const picks = plateOptions(plate.dish, plate);
     const optionIds = picks.filter((pick) => !pick.group.portions).map((pick) => pick.id);
     line.portionIds = picks.filter((pick) => pick.group.portions).map((pick) => pick.id);
-    line.menuItemId = line.portionIds[0];
+    line.menuItemId = line.portionIds[0] ?? plateAnchor(plate.dish.dishes).id;
     if (optionIds.length) line.optionIds = optionIds;
   } else if (plate.optionIds.length) line.optionIds = [...plate.optionIds];
   const note = plate.note.trim();

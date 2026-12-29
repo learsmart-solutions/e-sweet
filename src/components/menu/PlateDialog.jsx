@@ -245,7 +245,7 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
               </h2>
               <p className="text-[13px] text-muted">
                 {custom
-                  ? "Pick your portions, then add protein and sides"
+                  ? "Pick any main dish, protein and sides. A main dish isn't required"
                   : `${formatKobo(dish.priceKobo)} a plate · choose ${groups
                       .map((group) => group.label.toLowerCase())
                       .join(" and ")} for each plate`}
